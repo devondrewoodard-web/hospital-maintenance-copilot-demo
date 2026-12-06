@@ -31,7 +31,7 @@ Everything marked done runs on a laptop with Python and no cloud account. No mod
 
 ## See it
 
-Open `demo/index.html` in a browser. It walks through six examples: two nurse reports (one with a follow-up question), two technician questions (one asks to bypass a safety interlock), and two manager requests (one asks to delete records). Beside each answer it shows what happened behind it: the screening, each tool call and its result, the work order and how its priority was decided, the SQL and its rows, and the citation check. Click a citation to read the section it points to.
+Live page: https://devondrewoodard-web.github.io/hospital-maintenance-copilot-demo/ (or open `demo/index.html` in a browser). It walks through six examples: two nurse reports (one with a follow-up question), two technician questions (one asks to bypass a safety interlock), and two manager requests (one asks to delete records). Beside each answer it shows what happened behind it: the screening, each tool call and its result, the work order and how its priority was decided, the SQL and its rows, and the citation check. Click a citation to read the section it points to.
 
 What is real on that page: every tool result, work order, priority, SQL row and citation check, produced by this project's code when the page was built. What is scripted: which tools get called and the wording of the answers, because no model has run yet. The page says this at the top, and the build fails if a scripted answer breaks an output check.
 

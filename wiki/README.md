@@ -21,4 +21,4 @@ A language model reads the request, picks which tools to use and writes the answ
 
 As of 6 December 2026, everything except the model call itself is built and tested. No model has answered a question yet, because the new AWS account cannot make Bedrock calls until AWS raises its quota. [Page 6](06-where-it-stands.md) has the exact state.
 
-To see it, open [`demo/index.html`](../demo/index.html) in a browser.
+To see it, open the [live showcase page](https://devondrewoodard-web.github.io/hospital-maintenance-copilot-demo/), or `demo/index.html` in a browser.
