@@ -1,0 +1,44 @@
+part_number,description,model,unit_cost,on_hand,reorder_point,stocked_at
+CV-2110,"Battery pack, IP-200",IP-200,210,9,6,CE shop
+CV-2207,"Door latch assembly, IP-200",IP-200,85,5,3,CE shop
+CV-2215,"Air-in-line sensor, IP-200",IP-200,140,3,2,CE shop
+CV-2240,"Front housing, IP-200",IP-200,190,2,1,CE shop
+CV-2300,"Pumping mechanism module, IP-200 (depot exchange)",IP-200,950,0,0,Corvane depot
+CV-1510,"Battery pack, IP-150",IP-150,180,4,4,CE shop
+CV-1515,"Downstream pressure sensor, IP-150",IP-150,260,1,4,CE shop
+CV-1520,"Door latch assembly, IP-150",IP-150,75,3,2,CE shop
+LM-7020,"Network module, PM-7",PM-7,280,3,2,CE shop
+LM-7040,"NIBP pump assembly, PM-7",PM-7,320,2,2,CE shop
+LM-7045,"NIBP hose, PM-7",PM-7,40,12,6,CE shop
+LM-7088,"Cooling fan, PM-7",PM-7,45,6,3,CE shop
+LM-7100,"Power supply, PM-7",PM-7,410,1,1,CE shop
+LM-7110,"Display assembly, PM-7",PM-7,690,1,1,CE shop
+DX-BAT-2,"Battery, DX-3",DX-3,395,4,3,CE shop
+DX-PRN,"Printer head, DX-3",DX-3,120,2,1,CE shop
+DX-PAD-A,"Adult pads (pair), DX-3",DX-3,38,40,20,Central supply
+VN-9012,"Expiratory flow sensor, VNT-9",VNT-9,310,3,2,CE shop
+VN-9020,"Exhalation valve membrane, VNT-9",VNT-9,45,10,6,CE shop
+VN-9031,"Oxygen cell, VNT-9",VNT-9,160,5,4,CE shop
+VN-9050,"Internal battery, VNT-9",VNT-9,480,1,1,CE shop
+SQ-4012,"Door gasket, SV-400",SV-400,340,1,2,CE shop
+SQ-4050,"Steam trap, SV-400",SV-400,220,2,1,CE shop
+SQ-4071,"Chamber drain screen, SV-400",SV-400,35,6,3,CE shop
+KV-5012,"Oil filter, CH-500",CH-500,95,4,4,Central Plant storeroom
+KV-5030,"Evaporator strainer screen (8 in.), CH-500",CH-500,410,0,1,Central Plant storeroom
+KV-5044,"Electronic expansion valve actuator, CH-500",CH-500,1850,0,0,Kelvane service
+KV-5061,"Chilled water flow switch, CH-500",CH-500,260,1,1,Central Plant storeroom
+KV-B48,"Fan belt set (2), AH-20",AH-20,68,6,6,Central Plant storeroom
+KV-F08,"Prefilter MERV 8 (case of 12), AH-20",AH-20,96,20,16,Central Plant storeroom
+KV-F14,"Final filter MERV 14, AH-20",AH-20,54,48,32,Central Plant storeroom
+KV-A220,"Valve actuator, AH-20",AH-20,380,2,1,Central Plant storeroom
+GN-BAT-31,"Starting batteries (pair), GN-750",GN-750,240,0,2,Central Plant storeroom
+GN-F750,"Fuel filter, GN-750",GN-750,55,6,3,Central Plant storeroom
+GN-OF750,"Oil filter, GN-750",GN-750,48,6,3,Central Plant storeroom
+GN-CHG-10,"Battery charger, GN-750",GN-750,640,1,1,Central Plant storeroom
+TS-CTRL-40,"ATS controller, TS-40",TS-40,2900,0,0,Ostrand service
+VR-3301,"Door operator belt, VD-3",VD-3,180,0,0,Verticor (vendor-stocked)
+VR-3320,"Light curtain edge set, VD-3",VD-3,1450,0,0,Verticor (vendor-stocked)
+VR-3340,"Door gib set, VD-3",VD-3,60,0,0,Verticor (vendor-stocked)
+MG-2205,"Pressure sensor module, MGA-2",MGA-2,375,2,2,Central Plant storeroom
+MG-2210,"Vacuum sensor module, MGA-2",MGA-2,375,1,1,Central Plant storeroom
+MG-2240,"Power supply, MGA-2",MGA-2,190,1,1,Central Plant storeroom

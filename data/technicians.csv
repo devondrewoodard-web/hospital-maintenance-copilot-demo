@@ -1,0 +1,13 @@
+technician_id,name,role,team
+T01,Tomas Rivera,Biomedical Technician III,Clinical Engineering
+T02,Grace Okafor,Biomedical Technician II,Clinical Engineering
+T03,Daniel Kim,Biomedical Technician II,Clinical Engineering
+T04,Priya Natarajan,Biomedical Technician I,Clinical Engineering
+T05,Marcus Bell,Stationary Engineer,Facilities
+T06,Luis Ortega,HVAC Technician,Facilities
+T07,Hannah Weiss,Electrician,Facilities
+T08,Samuel Adeyemi,Plant Operator,Facilities
+V01,Verticor Service,Vendor - elevators,Vendor
+V02,Kelvane Service,Vendor - chillers and air handlers,Vendor
+V03,Halcyra Field Service,Vendor - anesthesia and depot repair,Vendor
+V04,Orelle Imaging Service,Vendor - imaging,Vendor

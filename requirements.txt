@@ -1,0 +1,3 @@
+# The offline parts (data, tools, search, priority rules, tests) need only the Python standard library.
+# The model calls use the Anthropic SDK's Amazon Bedrock client (AnthropicBedrock).
+anthropic[bedrock]>=2.17

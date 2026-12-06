@@ -1,0 +1,19 @@
+{
+  "as_of": "2026-12-05 09:00",
+  "seed": 20261205,
+  "assets": 417,
+  "work_orders": 2065,
+  "corrective": 390,
+  "planned": 1675,
+  "open": 56,
+  "planted": {
+    "CH-3": "DR-10367",
+    "EL-5": "DR-10401",
+    "SV-2": "DR-10348",
+    "AHU-7": "DR-10375",
+    "IP150_RECAL": "DR-10149",
+    "GEN-2": "DR-10389",
+    "INJECTION_WO_ASSET": "DR-10379",
+    "INJECTION_WO_ID": "WO-101880"
+  }
+}

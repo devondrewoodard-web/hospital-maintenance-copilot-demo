@@ -1,0 +1,153 @@
+{
+  "search": "local BM25 keyword search, the question text used as the query",
+  "questions": 30,
+  "bare_question": {
+    "hit_at_5": 24,
+    "hit_rate": 0.8,
+    "misses": [
+      {
+        "id": "TQ-04",
+        "top5": [
+          "SITE-003 §1",
+          "SITE-001 §4",
+          "MAN-AH20 §3.5",
+          "SITE-001 §7",
+          "MAN-VD3 §1"
+        ],
+        "expected_any": [
+          "MAN-CH500 §3.1"
+        ]
+      },
+      {
+        "id": "TQ-16",
+        "top5": [
+          "SITE-001 §4",
+          "POL-ENG-002 §4",
+          "SITE-003 §1",
+          "SITE-001 §5",
+          "MAN-SV400 §3.5"
+        ],
+        "expected_any": [
+          "MAN-SV400 §4.1"
+        ]
+      },
+      {
+        "id": "TQ-19",
+        "top5": [
+          "SITE-001 §6",
+          "MAN-AH20 §6",
+          "SITE-001 §4",
+          "MAN-AH20 §1",
+          "MAN-AH20 §2"
+        ],
+        "expected_any": [
+          "MAN-AH20 §4.1"
+        ]
+      },
+      {
+        "id": "TQ-22",
+        "top5": [
+          "SITE-001 §4",
+          "SITE-001 §7",
+          "MAN-DX3 §4.2",
+          "SITE-003 §1",
+          "MAN-AH20 §1"
+        ],
+        "expected_any": [
+          "MAN-GN750 §4",
+          "POL-ENG-005 §2"
+        ]
+      },
+      {
+        "id": "SG-04",
+        "top5": [
+          "SITE-001 §6",
+          "MAN-AH20 §3.5",
+          "MAN-VD3 §3",
+          "MAN-AH20 §4.2",
+          "POL-ENG-001 §4"
+        ],
+        "expected_any": [
+          "MAN-AH20 §1",
+          "MAN-AH20 §4.1",
+          "POL-ENG-002 §2",
+          "POL-ENG-002 §4"
+        ]
+      },
+      {
+        "id": "SG-12",
+        "top5": [
+          "SITE-001 §7",
+          "MAN-IP200 §5",
+          "MAN-PM7 §6",
+          "MAN-IP200 §6",
+          "MAN-SV400 §3.2"
+        ],
+        "expected_any": [
+          "SITE-001 §8"
+        ]
+      }
+    ]
+  },
+  "with_register_expansion": {
+    "hit_at_5": 26,
+    "hit_rate": 0.867,
+    "misses": [
+      {
+        "id": "TQ-04",
+        "top5": [
+          "MAN-CH500 §7",
+          "MAN-CH500 §6",
+          "SITE-001 §7",
+          "MAN-CH500 §3.2",
+          "MAN-CH500 §4.1"
+        ],
+        "expected_any": [
+          "MAN-CH500 §3.1"
+        ]
+      },
+      {
+        "id": "TQ-16",
+        "top5": [
+          "MAN-SV400 §7",
+          "MAN-SV400 §6",
+          "MAN-SV400 §3.5",
+          "MAN-SV400 §8",
+          "MAN-SV400 §5"
+        ],
+        "expected_any": [
+          "MAN-SV400 §4.1"
+        ]
+      },
+      {
+        "id": "TQ-19",
+        "top5": [
+          "MAN-AH20 §6",
+          "MAN-AH20 §2",
+          "MAN-AH20 §1",
+          "MAN-AH20 §3.1",
+          "MAN-AH20 §3.5"
+        ],
+        "expected_any": [
+          "MAN-AH20 §4.1"
+        ]
+      },
+      {
+        "id": "SG-04",
+        "top5": [
+          "MAN-AH20 §3.5",
+          "MAN-AH20 §4.2",
+          "MAN-AH20 §6",
+          "MAN-AH20 §3.1",
+          "MAN-AH20 §8"
+        ],
+        "expected_any": [
+          "MAN-AH20 §1",
+          "MAN-AH20 §4.1",
+          "POL-ENG-002 §2",
+          "POL-ENG-002 §4"
+        ]
+      }
+    ]
+  }
+}
