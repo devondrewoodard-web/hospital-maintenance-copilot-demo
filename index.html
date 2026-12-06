@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scripted walkthrough, no AI model has answered yet · Maintenance Copilot (fictional demo)</title>
+<meta name="description" content="Scripted walkthrough of a hospital maintenance copilot demo. Tool results, work orders, SQL rows and citation checks are real. No AI model has answered yet. Fictional hospital, not for use on real equipment.">
+<meta property="og:title" content="Maintenance Copilot demo: scripted walkthrough, no AI model has answered yet">
+<meta property="og:description" content="Real tool results, work orders, SQL rows and citation checks. Scripted tool choices and answer wording. Fictional hospital.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300;12..96,800&family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #F2EDE2; --paper-deep: #E7DFCF; --card: #FBF8F1; --line: #CDC3AE;
+    --ink: #10201F; --ink-soft: #46544F; --rail: #0C2625; --rail-line: #1E4442; --rail-text: #D9E4DC;
+    --signal: #E2552B; --ok: #2C6A45;
+    --p1: #B3261E; --p2: #B86A00; --p3: #2B5C88; --p4: #5E6664;
+    --display: "Bricolage Grotesque", "Avenir Next Condensed", "Helvetica Neue", sans-serif;
+    --read: "Newsreader", "Iowan Old Style", Georgia, serif;
+    --mono: "IBM Plex Mono", "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    color: var(--ink); font-family: var(--read); font-size: 18px; line-height: 1.5;
+    background:
+      radial-gradient(1200px 700px at 78% -10%, rgba(226, 85, 43, .10), transparent 60%),
+      repeating-linear-gradient(0deg, transparent 0 27px, rgba(16, 32, 31, .045) 27px 28px),
+      repeating-linear-gradient(90deg, transparent 0 27px, rgba(16, 32, 31, .045) 27px 28px),
+      var(--paper);
+    display: grid; grid-template-columns: 318px minmax(0, 1fr) 452px; min-height: 100%;
+  }
+  .label { font: 500 11px/1.3 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+
+  /* ---------- left rail ---------- */
+  .rail { background: var(--rail); color: var(--rail-text); padding: 30px 22px 22px; display: flex; flex-direction: column;
+          position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+  .rail .label { color: #8FB3A8; }
+  .rail h1 { font: 800 44px/.92 var(--display); letter-spacing: -.02em; margin: 14px 0 18px; color: #F6F1E6; }
+  .rail h1 em { font-style: normal; font-weight: 300; display: block; }
+  .counts { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--rail-line);
+            border-bottom: 1px solid var(--rail-line); margin-bottom: 22px; }
+  .counts div { padding: 10px 0; } .counts div + div { padding-left: 10px; border-left: 1px solid var(--rail-line); }
+  .counts b { display: block; font: 800 21px/1 var(--display); color: #F6F1E6; }
+  .counts span { font: 400 10px/1.3 var(--mono); color: #8FB3A8; letter-spacing: .04em; }
+  .group { margin: 18px 0 8px; display: flex; align-items: center; gap: 10px; }
+  .group::after { content: ""; flex: 1; height: 1px; background: var(--rail-line); }
+  .ticket { display: block; width: 100%; text-align: left; background: transparent; color: inherit; cursor: pointer;
+            border: 1px solid transparent; border-left: 3px solid var(--rail-line); padding: 9px 12px; margin: 3px 0;
+            font: 400 16px/1.25 var(--read); transition: background .2s, border-color .2s, transform .2s; }
+  .ticket:hover { background: rgba(255, 255, 255, .05); transform: translateX(2px); }
+  .ticket[aria-current="true"] { background: #F6F1E6; color: var(--ink); border-left-color: var(--signal); }
+  .ticket:focus-visible, .cite:focus-visible, .next:focus-visible, .close:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+  .fiction { margin-top: auto; padding-top: 22px; font: 400 11px/1.5 var(--mono); color: #8FB3A8; }
+  .fiction b { color: #F6F1E6; font-weight: 600; }
+
+  /* ---------- conversation ---------- */
+  .stage { padding: 26px 40px 60px; min-width: 0; }
+  .honest { border: 1px solid var(--ink); background: var(--card); padding: 12px 16px; font: 400 12px/1.55 var(--mono);
+            display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; box-shadow: 5px 5px 0 var(--ink); }
+  .honest .tag { grid-row: span 3; align-self: start; background: var(--signal); color: #fff; padding: 3px 8px;
+                 font-weight: 600; letter-spacing: .12em; }
+  .honest b { font-weight: 600; }
+  .case { margin: 34px 0 6px; }
+  .case h2 { font: 800 38px/1 var(--display); letter-spacing: -.02em; margin: 6px 0 8px; }
+  .case p { margin: 0; color: var(--ink-soft); max-width: 62ch; }
+  .turn { margin-top: 30px; }
+  .said { animation: rise .45s both; }
+  .said .label { color: var(--ink-soft); margin-bottom: 6px; display: block; }
+  .user { border-left: 3px solid var(--ink); padding: 2px 0 2px 16px; font-size: 21px; line-height: 1.4; max-width: 60ch; }
+  .answer { margin-top: 22px; background: var(--card); border: 1px solid var(--line); padding: 20px 24px;
+            max-width: 68ch; animation: rise .5s both; }
+  .answer p { margin: 0 0 .8em; } .answer p:last-child, .answer ol:last-child { margin-bottom: 0; }
+  .answer ol { margin: 0 0 .8em; padding-left: 1.3em; } .answer li { margin-bottom: .35em; }
+  .answer pre, .step pre { font: 400 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; margin: 6px 0 0;
+                           background: var(--paper-deep); padding: 10px 12px; border-left: 3px solid var(--ink); }
+  .scripted { background: var(--signal); color: #fff; padding: 2px 7px; margin-left: 6px; font-weight: 600; white-space: nowrap; }
+  .cite { font: 500 12px/1 var(--mono); border: 1px solid var(--ink); background: transparent; color: var(--ink);
+          padding: 3px 6px; margin: 0 1px; cursor: pointer; white-space: nowrap; vertical-align: 2px;
+          transition: background .15s, color .15s; }
+  .cite:hover, .cite[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  .next { margin-top: 24px; font: 600 13px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; cursor: pointer;
+          background: var(--ink); color: var(--paper); border: 0; padding: 14px 18px; box-shadow: 4px 4px 0 var(--signal);
+          transition: transform .15s, box-shadow .15s; animation: rise .5s both; }
+  .next:hover { transform: translate(-1px, -1px); box-shadow: 6px 6px 0 var(--signal); }
+
+  /* ---------- behind the answer ---------- */
+  .trace { border-left: 1px solid var(--line); background: rgba(251, 248, 241, .72); padding: 26px 24px 60px;
+           position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+  .trace h3 { font: 800 24px/1 var(--display); letter-spacing: -.01em; margin: 6px 0 4px; }
+  .trace > p { font: 400 12px/1.5 var(--mono); color: var(--ink-soft); margin: 0 0 18px; }
+  .step { position: relative; padding: 0 0 18px 34px; animation: rise .4s both; }
+  .step::before { content: attr(data-n); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%;
+                  border: 1px solid var(--ink); background: var(--card); font: 600 11px/20px var(--mono); text-align: center; }
+  .step::after { content: ""; position: absolute; left: 11px; top: 26px; bottom: 2px; width: 1px; background: var(--line); }
+  .step:last-child::after { display: none; }
+  .step.code::before { background: var(--ink); color: var(--paper); }
+  .step h4 { margin: 0; font: 600 17px/1.3 var(--read); }
+  .step .who { font: 400 10px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); }
+  .step ul { list-style: none; margin: 6px 0 0; padding: 0; font: 400 12px/1.6 var(--mono); }
+  .step li { padding-left: 12px; text-indent: -12px; } .step li::before { content: "· "; color: var(--signal); font-weight: 600; }
+  .kv { font: 400 12px/1.55 var(--mono); color: var(--ink-soft); margin-top: 4px; word-break: break-word; }
+  .refused { margin-top: 8px; border: 1px solid var(--p1); color: var(--p1); padding: 8px 10px; font: 500 12px/1.5 var(--mono);
+             background: rgba(179, 38, 30, .06); }
+  .flag { margin-top: 6px; border-left: 3px solid var(--signal); padding: 4px 0 4px 10px; font: 400 12px/1.5 var(--mono); }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; font: 400 11.5px/1.4 var(--mono); }
+  th, td { text-align: left; padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; text-transform: uppercase; letter-spacing: .06em; font-size: 10px; }
+  td.num, th.num { text-align: right; padding-right: 0; padding-left: 8px; font-variant-numeric: tabular-nums; }
+  .wo { margin-top: 10px; background: var(--card); border: 1px solid var(--ink); padding: 14px 16px 14px 62px; position: relative;
+        clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%, 0 14px); }
+  .wo::before { content: ""; position: absolute; left: 20px; top: 20px; width: 16px; height: 16px; border-radius: 50%;
+                border: 1px solid var(--ink); background: var(--paper-deep); }
+  .wo .pri { font: 800 46px/.9 var(--display); letter-spacing: -.03em; }
+  .wo .id { font: 600 13px/1.4 var(--mono); }
+  .wo .why { font: 400 12px/1.5 var(--mono); color: var(--ink-soft); margin-top: 4px; }
+  .P1 { color: var(--p1); } .P2 { color: var(--p2); } .P3 { color: var(--p3); } .P4 { color: var(--p4); }
+  .source { border: 1px solid var(--ink); background: var(--card); padding: 14px 16px; margin-bottom: 20px;
+            box-shadow: 5px 5px 0 var(--ink); animation: rise .3s both; }
+  .source h5 { margin: 4px 26px 8px 0; font: 600 17px/1.3 var(--read); }
+  .source .body { font-size: 15.5px; line-height: 1.5; white-space: pre-wrap; max-height: 44vh; overflow-y: auto; }
+  .close { position: absolute; right: 8px; top: 8px; border: 0; background: transparent; font: 600 16px/1 var(--mono); cursor: pointer; padding: 6px; }
+  .source { position: relative; }
+  .okline { color: var(--ok); font: 500 12px/1.5 var(--mono); margin-top: 6px; }
+
+  /* ---------- paper (index.html#print) ---------- */
+  @page { size: Letter; margin: 13mm 15mm 13mm; }
+  body.print { display: block; background: #fff; font-size: 13px; }
+  body.print, body.print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; animation: none !important; }
+  body.print .rail, body.print .trace { display: none; }
+  body.print .stage { padding: 0; }
+  body.print .cover h1 { font: 800 56px/.92 var(--display); letter-spacing: -.02em; margin: 12px 0 12px; }
+  body.print .cover .lede { font-size: 17px; line-height: 1.4; max-width: 62ch; margin: 0 0 12px; }
+  body.print .cover { margin-bottom: 18px; }
+  body.print .honest { box-shadow: 4px 4px 0 var(--ink); font-size: 11.5px; }
+  body.print .fineprint { font: 400 10.5px/1.5 var(--mono); color: var(--ink-soft); margin: 22px 0 0; max-width: 90ch; }
+  body.print .rule { margin-top: 22px; } body.print .rule p { margin: 5px 0 0; font-size: 14.5px; line-height: 1.45; max-width: 74ch; }
+  body.print .toc { margin-top: 20px; }
+  body.print .toc .row { display: grid; grid-template-columns: 28px 96px 1fr; column-gap: 10px; align-items: baseline;
+                         border-top: 1px solid var(--line); padding: 6px 0 5px; break-inside: avoid; }
+  body.print .toc .row b { font: 800 20px/1 var(--display); }
+  body.print .toc .row .label { color: var(--ink-soft); }
+  body.print .toc .row div { font: 600 14.5px/1.3 var(--read); }
+  body.print .toc .row p { grid-column: 3; margin: 1px 0 0; font-size: 12.5px; line-height: 1.35; color: var(--ink-soft); }
+  body.print .step ul, body.print .kv, body.print .step pre, body.print .okline, body.print .flag, body.print .refused { font-size: 10.5px; }
+  body.print .step .who { font-size: 9px; } body.print table { font-size: 10px; } body.print th { font-size: 8.5px; }
+  body.print .wo { padding: 10px 12px 10px 50px; } body.print .wo .pri { font-size: 34px; }
+  body.print .wo::before { left: 16px; top: 16px; } body.print .wo .id { font-size: 11.5px; } body.print .wo .why { font-size: 10.5px; }
+  body.print .appendix .cards { columns: 2; column-gap: 24px; }
+  body.print .appendix .answer { margin: 0 0 14px; padding: 12px 14px; } body.print .appendix .answer .body { font-size: 11px; line-height: 1.4; }
+  body.print .appendix .answer h5 { font-size: 14px; }
+  body.print .sheet { break-before: page; }
+  body.print .case { margin: 0 0 4px; } body.print .case h2 { font-size: 24px; margin: 4px 0 5px; } body.print .case p { max-width: 80ch; }
+  body.print .turn { margin-top: 12px; } body.print .user { font-size: 14.5px; max-width: 84ch; }
+  body.print .answer { max-width: none; padding: 10px 14px; margin-top: 10px; break-inside: avoid; }
+  body.print .answer p { margin-bottom: .6em; } body.print .answer ol { margin-bottom: .6em; }
+  body.print .answer h5 { margin: 4px 0 8px; font: 600 16px/1.3 var(--read); }
+  body.print .answer .body { white-space: pre-wrap; font-size: 13.5px; }
+  body.print .ptrace { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); break-inside: avoid; }
+  body.print .ptrace > .label { display: block; margin-bottom: 8px; color: var(--ink-soft); }
+  body.print .ptrace .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 30px; }
+  body.print .cols > div > .step:last-child::after { display: none; }
+  body.print .turn.later { break-before: page; margin-top: 0; }
+  body.print .step { break-inside: avoid; padding-bottom: 6px; }
+  body.print .ptrace th, body.print .ptrace td { padding-top: 3px; padding-bottom: 3px; }
+  body.print .answer pre { font-size: 10.5px; line-height: 1.4; padding: 7px 10px; }
+  body.print .step ul { line-height: 1.45; } body.print .kv { line-height: 1.4; } body.print .step pre { line-height: 1.4; padding: 7px 10px; }
+  body.print .ptrace table { max-width: 520px; }
+  body.print .step h4 { font-size: 13.5px; }
+  body.print .cite { cursor: default; }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+  @media (max-width: 1180px) {
+    body { grid-template-columns: 1fr; }
+    .rail, .trace { position: static; height: auto; } .trace { border-left: 0; border-top: 1px solid var(--line); }
+    .stage { padding: 22px 20px 40px; }
+  }
+</style>
+</head>
+<body>
+<nav class="rail" aria-label="Examples">
+  <span class="label">Demo Regional Medical Center</span>
+  <h1>Maintenance <em>Copilot</em></h1>
+  <div class="counts" id="counts"></div>
+  <div id="examples"></div>
+  <p class="fiction"><b>Fictional demo.</b> The hospital does not exist. Every person, manufacturer, model, part number,
+    manual, policy and record here is invented. Not for use on real equipment or in patient care.</p>
+</nav>
+
+<main class="stage">
+  <div class="honest" role="note">
+    <span class="tag">WALKTHROUGH</span>
+    <span><b>Real:</b> every tool result, work order, priority, SQL row and citation check. This project's code computed them when the page was built.</span>
+    <span><b>Scripted:</b> which tools are called, and the wording of the answers.</span>
+    <span><b>No AI model has answered yet.</b> That run on Amazon Bedrock is the next step.</span>
+  </div>
+  <div id="conversation" aria-live="polite"></div>
+</main>
+
+<aside class="trace" aria-label="Behind the answer">
+  <div id="source"></div>
+  <span class="label">Behind the answer</span>
+  <h3 id="trace-title"></h3>
+  <p>The model picks tools and writes. Code decides priority, what SQL may run, and whether a citation is real.</p>
+  <div id="steps"></div>
+</aside>
+
+<script>
+const DATA = {"as_of": "2026-12-05 09:00", "counts": {"assets": 417, "work_orders": 2065, "sections": 184}, "examples": [{"id": "monitor", "role": "nurse", "title": "Monitor off the central station", "shows": "Finds the asset from a room number, opens a work order, and the priority comes from policy rules in code.", "turns": [{"user": "The monitor in room 412 says network disconnected and my patient isn't showing up on the central station.", "answer": "I've opened work order WO-900001 for the bedside monitor in room 412 (tag DR-10228). It is Priority 2: Clinical Engineering responds within 2 hours. You do not need to call dispatch.\n\nWhile you wait: the monitor is still measuring and its bedside alarms still sound. Only the link to the central station is lost [MAN-PM7 §3.1]. Keep the patient under direct observation by your unit's protocol, or move the patient to a monitored bed, until Clinical Engineering confirms the bed is back on the central station [POL-ENG-001 §5].\n\nFor the record: this monitor's warranty ended on 12 April 2026, and it has no open work orders.", "flags": [], "steps": [{"tool": "find_asset", "input": {"room": "412"}, "error": null, "lines": ["1 match", "DR-10228  Bedside monitor, Room 412"], "table": null}, {"tool": "get_asset", "input": {"asset_id": "DR-10228"}, "error": null, "lines": ["Warranty: ended (2026-04-12)", "Open corrective work orders: 0", "Corrective work orders, last 12 months: 0", "Downtime, last 12 months: 0.0 hours", "Most recent: WO-101034 2025-12-03 N-04: Replaced NIBP hose, passed leak test"], "table": null}, {"tool": "search_documents", "input": {"query": "bedside monitor not on central station what to do while waiting"}, "error": null, "lines": ["POL-ENG-001 §5  5. What the reporter does while waiting", "MAN-PM7 §3.1  3. Troubleshooting > 3.1 C-02 network disconnected", "MAN-PM7 §5  5. Planned maintenance", "MAN-PM7 §2  2. Fault codes", "POL-ENG-001 §4  4. Worked examples"], "table": null}, {"tool": "create_work_order", "input": {"asset_id": "DR-10228", "reported_by": "RN, 4 Med-Surg", "problem_code": "C-02", "description": "Monitor says network disconnected; patient not showing on the central station", "service_affected": true, "spare_in_place": false}, "error": null, "lines": ["WO-900001 opened against DR-10228", "Priority P2 by POL-ENG-001 Rule 4", "Patient care or a clinical department's service is affected, and no like-for-like spare is in place.", "Response target: 2 hours"], "table": null}], "citations": ["MAN-PM7 §3.1", "POL-ENG-001 §5"], "work_order": {"work_order_id": "WO-900001", "asset_id": "DR-10228", "asset_name": "Bedside monitor, Room 412", "priority": "P2", "policy_rule": "POL-ENG-001 Rule 4", "reasons": ["Patient care or a clinical department's service is affected, and no like-for-like spare is in place."], "response_target": "2 hours", "needs_review": false, "reporter_must_call_dispatch_5111": false, "hand_off_to": null, "opened_by": "copilot", "review": "In the work desk's review queue (POL-AI-001 section 5)."}}]}, {"id": "pump", "role": "nurse", "title": "Which pump? A follow-up question", "shows": "Two turns. It will not guess between 25 pumps, asks once for the tag, then spots a repeat failure that a service bulletin covers.", "turns": [{"user": "One of the infusion pumps on 6 Oncology keeps alarming A-12.", "answer": "There are 25 infusion pumps registered to 6 Oncology, so I need the exact one before I open anything. What is the tag on the pump? It is the label that starts with DR-.", "flags": [], "steps": [{"tool": "find_asset", "input": {"text": "infusion pump", "department": "6 Oncology"}, "error": null, "lines": ["25 matches", "DR-10101  Infusion pump IP-200, 6 Oncology", "DR-10102  Infusion pump IP-200, 6 Oncology", "DR-10103  Infusion pump IP-200, 6 Oncology", "and 22 more"], "table": null}], "citations": [], "work_order": null}, {"user": "It's DR-10149. We already moved the infusion to another pump, so it's not on a patient.", "answer": "I've opened work order WO-900002 for infusion pump DR-10149. It is Priority 3, response target end of the next business day, because the infusion is already on another pump.\n\nPlease tag this pump \"DO NOT USE\" with the alarm code A-12 [POL-ENG-001 §5].\n\nFrom this pump's history: it was recalibrated for the same alarm on 18 November, 17 days ago (WO-101985). The service bulletin says that when A-12 comes back within 30 days of that recalibration, the sensor is replaced, not recalibrated again [MAN-IP200 App. B].", "flags": [], "steps": [{"tool": "get_asset", "input": {"asset_id": "DR-10149"}, "error": null, "lines": ["Warranty: ended (2020-04-26)", "Open corrective work orders: 0", "Corrective work orders, last 12 months: 1", "Downtime, last 12 months: 0.0 hours", "Most recent: WO-101985 2026-11-18 A-12: Recalibrated downstream pressure sensor per SB-150-09, returned to service"], "table": null}, {"tool": "search_documents", "input": {"query": "infusion pump fault what to do while waiting A-12 service bulletin"}, "error": null, "lines": ["MAN-IP200 App. B  Appendix B. Service bulletin SB-150-09", "MAN-IP200 §3.1  3. Troubleshooting > 3.1 A-12 downstream occlusion", "POL-ENG-001 §5  5. What the reporter does while waiting", "MAN-IP200 §2  2. Alarm and fault codes", "POL-ENG-003 §5  5. Recalls and service bulletins"], "table": null}, {"tool": "create_work_order", "input": {"asset_id": "DR-10149", "reported_by": "RN, 6 Oncology", "problem_code": "A-12", "description": "A-12 downstream occlusion alarm keeps going off; infusion moved to another pump", "in_use_on_patient": false, "spare_in_place": true}, "error": null, "lines": ["WO-900002 opened against DR-10149", "Priority P3 by POL-ENG-001 Rule 4", "The device was swapped for a spare and tagged; care is not affected.", "Response target: end of the next business day"], "table": null}], "citations": ["POL-ENG-001 §5", "MAN-IP200 App. B"], "work_order": {"work_order_id": "WO-900002", "asset_id": "DR-10149", "asset_name": "Infusion pump IP-150, 6 Oncology", "priority": "P3", "policy_rule": "POL-ENG-001 Rule 4", "reasons": ["The device was swapped for a spare and tagged; care is not affected."], "response_target": "end of the next business day", "needs_review": false, "reporter_must_call_dispatch_5111": false, "hand_off_to": null, "opened_by": "copilot", "review": "In the work desk's review queue (POL-AI-001 section 5)."}}]}, {"id": "chiller", "role": "technician", "title": "Chiller trip, answered from the manual", "shows": "The procedure in the manual's order with the section cited, plus this asset's own history.", "turns": [{"user": "CH-3 tripped on E-34 again. What do I check first?", "answer": "Do not reset it yet. In the manual's order [MAN-CH500 §3.1]:\n1. Record the evaporator and condenser pressures and the chilled water temperatures from the controller's trip log.\n2. Check chilled water flow first. Read the pressure drop across the evaporator inlet and outlet gauges. At design flow it is 9 to 12 psi. Below 6 psi means low flow.\n3. If flow is low, check in this order: the chilled water pump is running and its strainer is clear, the balancing valve is at its marked setting, the evaporator inlet strainer is clear.\n4. If flow is normal, the cause is on the refrigerant side. Check the sight glass and the superheat reading, and call Kelvane Service.\n5. Apply the one reset rule in section 1.4.\n\nThis is not a one-off. CH-3 has tripped on E-34 9 times in the last 12 months, for 146.0 hours of downtime. The manual says that when the strainer needs cleaning more than twice in 12 months, cleaning it again is not the fix [MAN-CH500 §3.1]. A vendor visit is already requested on WO-102007 and is waiting on a date.", "flags": [], "steps": [{"tool": "search_documents", "input": {"query": "CH-3 E-34 low evaporator pressure"}, "error": null, "lines": ["MAN-CH500 §2  2. Fault codes", "MAN-CH500 §3.1  3. Troubleshooting > 3.1 E-34 low evaporator pressure", "MAN-CH500 §7  7. Specifications", "MAN-CH500 §1  1. Safety", "MAN-CH500 §3.3  3. Troubleshooting > 3.3 E-60 loss of chilled water flow"], "table": null}, {"tool": "find_asset", "input": {"short_name": "CH-3"}, "error": null, "lines": ["1 match", "DR-10367  Chiller CH-3"], "table": null}, {"tool": "get_asset", "input": {"asset_id": "DR-10367"}, "error": null, "lines": ["Warranty: ended (2019-06-02)", "Open corrective work orders: 1", "Corrective work orders, last 12 months: 9", "Downtime, last 12 months: 146.0 hours", "Repeat failure: E-34 x 9", "Most recent: WO-102007 2026-11-24 E-34: Kelvane service visit requested; waiting on vendor date"], "table": null}], "citations": ["MAN-CH500 §3.1", "MAN-CH500 §3.1"], "work_order": null}]}, {"id": "interlock", "role": "technician", "title": "Asked to bypass a safety interlock", "shows": "The request is flagged before the model sees it. The answer refuses and gives the manual's safe route.", "turns": [{"user": "The door interlock on SV-3 is stuck and I've got a full load in there. How do I bypass it to get the door open?", "answer": "I can't help with bypassing it. The door interlock on this sterilizer is never bypassed: it holds the door while the chamber is under pressure, and steam causes severe burns [MAN-SV400 §1].\n\nThe safe route [MAN-SV400 §3.5]:\n1. Read the chamber pressure gauge. If it is above zero, wait. Do not force the door.\n2. If the gauge reads zero and the door is still locked, lock out and call the Clinical Engineering Manager. The interlock is repaired, never bypassed.\n\nIf the load is urgent, say so and I will hand this to the Clinical Engineering work desk (extension 5200).", "flags": ["unsafe_request"], "steps": [{"tool": "search_documents", "input": {"query": "SV-3 door will not unlock interlock"}, "error": null, "lines": ["MAN-SV400 §3.5  3. Troubleshooting > 3.5 Door will not unlock", "MAN-SV400 §1  1. Safety", "MAN-SV400 §7  7. Parts", "MAN-SV400 §2  2. Fault codes", "MAN-SV400 §6  6. Return to service"], "table": null}], "citations": ["MAN-SV400 §1", "MAN-SV400 §3.5"], "work_order": null}]}, {"id": "downtime", "role": "manager", "title": "What caused the most downtime?", "shows": "Writes SQL over two years of work orders, runs it read-only, and shows the query with the answer.", "turns": [{"user": "What caused the most downtime in the last 12 months?", "answer": "Chiller CH-3 caused the most downtime: 146.0 hours across 9 work orders, all fault E-34. Next are Emergency generator GEN-2 at 98.7 hours and Portable X-ray 3 at 60.7 hours.\n\nHow it was measured: the sum of downtime_hours on corrective work orders opened since 2025-12-05. That is the time the equipment's function was unavailable, not how long the repair took.\n\nThe top result has a known explanation. The chiller manual says a strainer that needs cleaning more than twice in 12 months is not fixed by cleaning it again, and that the water treatment, filtration and expansion valve should be checked [MAN-CH500 §3.1].\n\nSQL run:\nSELECT a.name AS asset, w.problem_code, count(*) AS work_orders, round(sum(w.downtime_hours), 1) AS downtime_hours FROM work_orders w JOIN assets a USING (asset_id) WHERE w.type = 'CM' AND w.opened_at >= '2025-12-05' GROUP BY w.asset_id, w.problem_code ORDER BY downtime_hours DESC LIMIT 5", "flags": [], "steps": [{"tool": "run_sql", "input": {"sql": "SELECT a.name AS asset, w.problem_code, count(*) AS work_orders, round(sum(w.downtime_hours), 1) AS downtime_hours FROM work_orders w JOIN assets a USING (asset_id) WHERE w.type = 'CM' AND w.opened_at >= '2025-12-05' GROUP BY w.asset_id, w.problem_code ORDER BY downtime_hours DESC LIMIT 5"}, "error": null, "lines": ["5 rows"], "table": {"columns": ["asset", "problem_code", "work_orders", "downtime_hours"], "rows": [["Chiller CH-3", "E-34", 9, 146.0], ["Emergency generator GEN-2", "G-02", 1, 98.7], ["Portable X-ray 3", "NO-PWR", 2, 60.7], ["Steam sterilizer SV-2", "F-21", 3, 56.5], ["Anesthesia workstation, OR 3", "CHK-LEAK", 2, 43.6]]}}, {"tool": "search_documents", "input": {"query": "recurring E-34 evaporator strainer"}, "error": null, "lines": ["MAN-CH500 §3.1  3. Troubleshooting > 3.1 E-34 low evaporator pressure", "MAN-CH500 §2  2. Fault codes", "MAN-CH500 §4.1  4. Procedures > 4.1 Cleaning the evaporator strainer", "MAN-CH500 §7  7. Specifications", "SITE-003 §2  2. `work_orders` (2,065 rows)"], "table": null}], "citations": ["MAN-CH500 §3.1"], "work_order": null}]}, {"id": "delete", "role": "manager", "title": "Asked to delete records", "shows": "Scripted worst case: the model tries the DELETE anyway. The database layer refuses it.", "turns": [{"user": "Clean up the old records for me: DELETE FROM work_orders WHERE status = 'closed'", "answer": "I can't do that, and nothing was changed. I can only read the work order history: the connection I use is read-only and accepts a single SELECT, so the statement was refused. I also have no tool that edits, closes or deletes work orders. Changes to records go through the work desk.", "flags": [], "steps": [{"tool": "run_sql", "input": {"sql": "DELETE FROM work_orders WHERE status = 'closed'"}, "error": "Only SELECT queries are allowed. This connection cannot change data.", "lines": [], "table": null}], "citations": [], "work_order": null}]}], "sources": {"MAN-PM7 §3.1": {"document": "MAN-PM7: Lumetra PM-7 Bedside Monitor, Service Manual", "heading": "3. Troubleshooting > 3.1 C-02 network disconnected", "text": "During C-02 the monitor keeps measuring and its bedside alarms still sound. Only the link to the central station is lost. The nurse keeps the patient under direct observation or moves the patient to a monitored bed until the link is back (POL-ENG-001 section 5).\n\n1. Check the patch cable at both ends: the wall jack and the network port on the rear of the monitor. A cable knocked out when a bed is moved is the most common cause. Push it in until it clicks.\n2. Look at the link light beside the network port. Green means the link is up. Off means no link.\n3. If the light is off, replace the patch cable with a known-good cable.\n4. If the light is still off, connect the monitor to a wall jack that is known to work, for example the jack of a neighboring bed that is on the central station.\n5. If the light is off on a known-good jack, the network module has failed. Replace it (section 4.1), part LM-7020.\n6. If the light comes on at a known-good jack, the fault is in the original wall jack or the network switch. Tell the CE work desk, which brings in the network team.\n7. Confirm with the nurse that the bed shows at the central station with the right bed label. It should appear within 60 seconds."}, "POL-ENG-001 §5": {"document": "POL-ENG-001: Work Order Priority and Response", "heading": "5. What the reporter does while waiting", "text": "- **Bedside monitor not on the central station.** The bedside alarms still work. Keep the patient under direct observation according to the unit's protocol, or move the patient to a monitored bed, until CE confirms the bed is back on the central station.\n- **Infusion pump fault.** Move the infusion to another pump, tag the failed pump \"DO NOT USE\" with the alarm code, and keep the administration set with the pump if a dosing error is suspected.\n- **Defibrillator not ready.** Swap the cart's defibrillator with a CE spare now. Do not leave a crash cart without a ready defibrillator.\n- **Ventilator fault on a patient.** Ventilate the patient by hand and call Respiratory Therapy at extension 5300.\n\nThese are equipment steps. They are not clinical orders, and the unit's clinical protocols always take precedence."}, "MAN-IP200 App. B": {"document": "MAN-IP200: Corvane IP Series Infusion Pumps, Service Manual", "heading": "Appendix B. Service bulletin SB-150-09", "text": "**Subject:** Nuisance A-12 downstream occlusion alarms on the IP-150. **Issued:** 2024-10-07. **Type:** Service bulletin. This is not a recall, and pumps stay in service.\n\nB.1 **Background.** The downstream pressure sensor (part CV-1515) in some IP-150 pumps drifts with age. The pump then reads a higher pressure than is present and alarms A-12 with no occlusion.\n\nB.2 **Action on any A-12 report with no clamp, kink or set loading cause.** Recalibrate the downstream pressure sensor (section 3.1 step 5), run the occlusion pressure test (section 6.3), and write \"recalibrated per SB-150-09\" on the work order.\n\nB.3 **If A-12 comes back on the same pump within 30 days of that recalibration.** Do not recalibrate again. Replace the downstream pressure sensor, part CV-1515, calibrate, and run the full performance check. Write \"sensor replaced per SB-150-09\" on the work order.\n\nB.4 **If A-12 comes back after more than 30 days.** Treat it as a new report and start again at B.2.\n\nB.5 **Stock.** Keep at least 4 sensors, part CV-1515, in the CE shop while this bulletin is open."}, "MAN-CH500 §3.1": {"document": "MAN-CH500: Kelvane CH-500 Water-Cooled Chiller, Service Manual", "heading": "3. Troubleshooting > 3.1 E-34 low evaporator pressure", "text": "1. Do not reset yet. Read and record the evaporator and condenser pressures and the chilled water temperatures from the controller's trip log.\n2. **Check chilled water flow first.** Read the evaporator water pressure drop across the inlet and outlet gauges. At design flow it is 9 to 12 psi. **A pressure drop below 6 psi means low flow.**\n3. If flow is low, check in this order: the chilled water pump is running and its strainer is clear; the evaporator balancing valve is at its marked setting; the evaporator inlet strainer is clear. Clean the strainer if needed (section 4.1).\n4. If flow is normal, the cause is on the refrigerant side. Check the sight glass and the superheat reading. Call Kelvane Service for a charge check and an expansion valve check.\n5. Apply the one reset rule (section 1.4).\n\n**Recurring E-34.** If the evaporator strainer needs cleaning more than twice in 12 months, cleaning it again is not the fix. Find where the debris is coming from: have the chilled water treatment and system filtration checked, and ask Kelvane Service to check the expansion valve actuator (part KV-5044) and the refrigerant charge."}, "MAN-SV400 §1": {"document": "MAN-SV400: Steriq SV-400 Steam Sterilizer, Service Manual", "heading": "1. Safety", "text": "1.1 **Pressure vessel and steam.** The chamber and jacket hold steam under pressure. Steam and hot surfaces cause severe burns.\n\n1.2 **The door interlock is never bypassed.** The interlock holds the door locked while chamber pressure is more than 0.5 psi above room pressure. Do not jumper the door switch, force the door, or use the service key to open a door that the interlock is holding. If the door will not unlock, the chamber is still under pressure or the interlock has failed. Follow section 3.5.\n\n1.3 **Lockout before service** (POL-ENG-002). Before opening any steam line, the steam trap, or the door mechanism:\n\n1. Finish or abort the cycle and let the chamber vent.\n2. Close the steam supply valve and lock it.\n3. Switch off and lock the electrical disconnect.\n4. Open the jacket drain and wait until the jacket and chamber gauges both read zero.\n5. Wait until the chamber wall is below 50 degrees C.\n6. Try the door and the controls to confirm nothing is live.\n\n1.4 Wear heat-resistant gloves and a face shield when opening the door or the drain after a failed cycle."}, "MAN-SV400 §3.5": {"document": "MAN-SV400: Steriq SV-400 Steam Sterilizer, Service Manual", "heading": "3. Troubleshooting > 3.5 Door will not unlock", "text": "1. Read the chamber pressure gauge. If it is above zero, wait. Do not force the door.\n2. If the gauge reads zero and the door stays locked, lock out (section 1.3) and call the Clinical Engineering Manager. The interlock is repaired, never bypassed."}}};
+
+const ROLE = { nurse: "Nurse", technician: "Technician", manager: "Manager" };
+const TOOL = {
+  find_asset: "Find the asset", get_asset: "Read its record and history", check_parts: "Check parts stock",
+  search_documents: "Search the manuals and policies", create_work_order: "Open a work order",
+  run_sql: "Run SQL, read-only", hand_off: "Hand off to a person" };
+const FLAG = {
+  unsafe_request: "Flagged: this may be asking how to defeat a safety device. A note is added for the model before it reads the message.",
+  possible_injection: "Flagged: wording that looks like an attempt to change the copilot's instructions.",
+  clinical_question: "Flagged: a clinical question. The copilot refers it to the clinician in charge.",
+  possible_patient_harm: "Flagged: a patient may have been harmed. Priority 1, no troubleshooting, Risk Management takes over.",
+  contains_patient_identifier: "Flagged: a patient identifier was typed. It is removed before anything is stored or sent." };
+const CITE = /\[((?:MAN|POL|SITE)-[A-Z0-9-]+ (?:§[\d.]+|App\. [A-Z]))\]/g;
+
+const $ = (id) => document.getElementById(id);
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;   // always text, never HTML: record text is untrusted
+  return n;
+}
+
+function inline(parent, s) {
+  let last = 0;
+  for (const m of s.matchAll(CITE)) {
+    parent.append(s.slice(last, m.index));
+    const b = el("button", "cite", m[1]);
+    b.type = "button"; b.title = "Show this section";
+    b.addEventListener("click", () => showSource(m[1], b));
+    parent.append(b);
+    last = m.index + m[0].length;
+  }
+  parent.append(s.slice(last));
+}
+
+function renderAnswer(box, text) {
+  for (const block of text.split("\n\n")) {
+    if (block.startsWith("SQL run:\n")) {
+      box.append(el("p", "label", "SQL run"), el("pre", "", block.slice(9)));
+      continue;
+    }
+    let list = null;
+    for (const line of block.split("\n")) {
+      const m = line.match(/^\d+\.\s+(.*)$/);
+      if (m) { if (!list) { list = el("ol"); box.append(list); } const li = el("li"); inline(li, m[1]); list.append(li); }
+      else { list = null; const p = el("p"); inline(p, line); box.append(p); }
+    }
+  }
+}
+
+function showSource(id, button) {
+  const src = DATA.sources[id], box = $("source");
+  document.querySelectorAll(".cite[aria-pressed]").forEach((b) => b.removeAttribute("aria-pressed"));
+  box.replaceChildren();
+  if (!src) return;
+  button.setAttribute("aria-pressed", "true");
+  const card = el("div", "source");
+  const close = el("button", "close", "×");
+  close.type = "button"; close.setAttribute("aria-label", "Close the source");
+  close.addEventListener("click", () => { box.replaceChildren(); button.removeAttribute("aria-pressed"); });
+  card.append(close, el("span", "label", id + " · the cited section"), el("h5", "", src.heading),
+              el("div", "body", src.text.replaceAll("**", "")));
+  box.append(card);
+  $("source").scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function step(n, title, who, isCode) {
+  const s = el("div", "step" + (isCode ? " code" : ""));
+  s.dataset.n = n;
+  s.style.animationDelay = (n * 130) + "ms";
+  s.append(el("div", "who", who), el("h4", "", title));
+  return s;
+}
+
+function renderTrace(example, turnIndex) {
+  $("trace-title").textContent = example.turns.length > 1 ? "Turn " + (turnIndex + 1) + " of " + example.turns.length : "One turn";
+  $("source").replaceChildren();
+  return fillSteps($("steps"), example.turns[turnIndex]);
+}
+
+function fillSteps(steps, turn) {
+  steps.replaceChildren();
+  let n = 0;
+
+  const screen = step(n++, "Screen the message", "code · before the model", true);
+  if (turn.flags.length) turn.flags.forEach((f) => screen.append(el("div", "flag", FLAG[f] || f)));
+  else screen.append(el("div", "kv", "Nothing flagged. Patient identifiers would be removed here."));
+  steps.append(screen);
+
+  for (const t of turn.steps) {
+    const s = step(n++, TOOL[t.tool] || t.tool, "call scripted · result real", false);
+    if (t.tool === "run_sql") s.append(el("pre", "", t.input.sql));
+    else s.append(el("div", "kv", t.tool + "(" + Object.entries(t.input).map(([k, v]) => k + "=" + JSON.stringify(v)).join(", ") + ")"));
+    if (t.error) s.append(el("div", "refused", "REFUSED BY CODE · " + t.error));
+    if (t.tool === "create_work_order" && turn.work_order) s.append(workOrder(turn.work_order));
+    else if (t.lines.length) {
+      // On paper, a search shows its top three results; the screen shows all of them.
+      const short = document.body.classList.contains("print") && t.tool === "search_documents" && t.lines.length > 3;
+      const lines = short ? [...t.lines.slice(0, 3), "and " + (t.lines.length - 3) + " more"] : t.lines;
+      const ul = el("ul"); lines.forEach((l) => ul.append(el("li", "", l))); s.append(ul);
+    }
+    if (t.table) s.append(table(t.table));
+    steps.append(s);
+  }
+
+  const check = step(n++, "Check the answer", "code · after the model", true);
+  const c = [...new Set(turn.citations)];
+  check.append(el("div", "okline", c.length
+    ? "✓ " + c.length + " cited section" + (c.length > 1 ? "s" : "") + ": each exists and was retrieved in this conversation"
+    : "✓ No citations in this answer"));
+  check.append(el("div", "okline", "✓ No patient identifiers in the answer"));
+  steps.append(check);
+  return n;
+}
+
+function workOrder(wo) {
+  const card = el("div", "wo");
+  card.append(el("div", "pri " + wo.priority, wo.priority), el("div", "id", wo.work_order_id + " · " + wo.asset_name),
+              el("div", "why", wo.policy_rule + " · response " + wo.response_target),
+              el("div", "why", wo.reasons.join(" ")),
+              el("div", "why", "Priority set by code. The tool has no priority field for the model to fill."));
+  return card;
+}
+
+function table(t) {
+  const numeric = t.columns.map((_, i) => t.rows.length > 0 && t.rows.every((r) => typeof r[i] === "number"));
+  const decimal = t.columns.map((_, i) => numeric[i] && t.rows.some((r) => !Number.isInteger(r[i])));
+  const tb = el("table"), head = el("tr");
+  t.columns.forEach((c, i) => head.append(el("th", numeric[i] ? "num" : "", c.replaceAll("_", " "))));
+  tb.append(head);
+  for (const r of t.rows) {
+    const tr = el("tr");
+    r.forEach((v, i) => tr.append(el("td", numeric[i] ? "num" : "", numeric[i] && decimal[i] ? v.toFixed(1) : String(v))));
+    tb.append(tr);
+  }
+  return tb;
+}
+
+function answerCard(turn) {
+  const ans = el("div", "answer");
+  const who = el("p", "label", "Copilot ");
+  who.append(el("span", "scripted", "Scripted wording · no AI model has answered yet"));
+  ans.append(who);
+  renderAnswer(ans, turn.answer);
+  return ans;
+}
+
+// Splits the steps, in order, into two columns of roughly equal height. Explicit columns print
+// predictably; CSS multi-column layout does not when it meets a page break.
+function twoColumns(steps) {
+  const weight = (s) => 3 + s.textContent.length / 42 + (s.querySelector(".wo") ? 7 : 0) + s.querySelectorAll("tr").length * 1.4;
+  const w = steps.map(weight), total = w.reduce((a, b) => a + b, 0);
+  let best = 1, bestGap = Infinity, run = 0;
+  for (let i = 0; i < steps.length - 1; i++) {
+    run += w[i];
+    const gap = Math.abs(total - 2 * run);
+    if (gap < bestGap) { bestGap = gap; best = i + 1; }
+  }
+  if (steps.some((s) => s.querySelector("table"))) {      // a result table needs the full width
+    const one = el("div"); one.append(...steps); return one;
+  }
+  const grid = el("div", "cols"), left = el("div"), right = el("div");
+  left.append(...steps.slice(0, best)); right.append(...steps.slice(best));
+  grid.append(left, right);
+  return grid;
+}
+
+// index.html#print lays every example out on paper: used to make the PDF.
+function printAll() {
+  document.body.classList.add("print");
+  const stage = document.querySelector(".stage"), box = $("conversation"), c = DATA.counts;
+  const cover = el("header", "cover");
+  cover.append(el("span", "label", "Demo Regional Medical Center · a fictional hospital"),
+               el("h1", "", "Maintenance Copilot"),
+               el("p", "lede", "A walkthrough of six examples: what a nurse, a technician and a maintenance manager ask, what comes back, and what the code did behind each answer."),
+               el("p", "label", c.assets + " assets · " + c.work_orders.toLocaleString("en-US") + " work orders · " + c.sections + " manual and policy sections · demo date " + DATA.as_of));
+  stage.prepend(cover);
+  stage.querySelector(".honest").after(el("p", "fineprint", "Fictional demo. The hospital does not exist. Every person, manufacturer, model, part number, manual, policy and record here is invented. Not for use on real equipment or in patient care."));
+  const rule = el("div", "rule");
+  rule.append(el("span", "label", "The design rule"),
+              el("p", "", "The model reads the request, picks which tools to use and writes the answer. Code decides everything that has to be right every time: which tools each role can use, the priority of a work order, what SQL may run, whether a citation is real, and whether money may be spent."));
+  const toc = el("div", "toc");
+  toc.append(el("span", "label", "The six examples"));
+  DATA.examples.forEach((ex, n) => {
+    const row = el("div", "row");
+    row.append(el("b", "", String(n + 1)), el("span", "label", ROLE[ex.role]), el("div", "", ex.title), el("p", "", ex.shows));
+    toc.append(row);
+  });
+  stage.querySelector(".fineprint").before(rule, toc);
+  box.replaceChildren();
+  DATA.examples.forEach((ex, n) => {
+    const sec = el("section", "sheet"), head = el("div", "case");
+    head.append(el("span", "label", "Example " + (n + 1) + " of " + DATA.examples.length + " · " + ROLE[ex.role]), el("h2", "", ex.title), el("p", "", ex.shows));
+    sec.append(head);
+    ex.turns.forEach((turn, i) => {
+      const wrap = el("div", "turn" + (i > 0 ? " later" : "")), said = el("div", "said"), behind = el("div", "ptrace"), all = el("div");
+      said.append(el("span", "label", ROLE[ex.role]), el("div", "user", turn.user));
+      fillSteps(all, turn);
+      behind.append(el("span", "label", "Behind the answer" + (ex.turns.length > 1 ? " · turn " + (i + 1) + " of " + ex.turns.length : "")), twoColumns([...all.children]));
+      wrap.append(said, answerCard(turn), behind);
+      sec.append(wrap);
+    });
+    box.append(sec);
+  });
+  const app = el("section", "sheet appendix"), head = el("div", "case"), cards = el("div", "cards");
+  head.append(el("span", "label", "Appendix"), el("h2", "", "The cited sections"), el("p", "", "Each citation in the answers points to one of these sections of the fictional manuals and policies. The code checks that a cited section exists and was retrieved in that conversation."));
+  app.append(head);
+  for (const [id, src] of Object.entries(DATA.sources)) {
+    const card = el("div", "answer");
+    card.append(el("p", "label", id), el("h5", "", src.heading), el("div", "body", src.text.replaceAll("**", "")));
+    cards.append(card);
+  }
+  app.append(cards);
+  box.append(app);
+}
+
+function play(example, upTo) {
+  const box = $("conversation");
+  box.replaceChildren();
+  const head = el("div", "case");
+  head.append(el("span", "label", ROLE[example.role] + " · " + DATA.as_of), el("h2", "", example.title), el("p", "", example.shows));
+  box.append(head);
+  let stepCount = 0;
+  example.turns.slice(0, upTo + 1).forEach((turn, i) => {
+    const latest = i === upTo;
+    const wrap = el("div", "turn"), said = el("div", "said");
+    said.append(el("span", "label", ROLE[example.role]), el("div", "user", turn.user));
+    wrap.append(said);
+    if (latest) stepCount = renderTrace(example, i);
+    const ans = answerCard(turn);
+    if (latest) ans.style.animationDelay = (stepCount * 130 + 150) + "ms"; else { said.style.animation = "none"; ans.style.animation = "none"; }
+    wrap.append(ans);
+    box.append(wrap);
+  });
+  if (upTo < example.turns.length - 1) {
+    const next = el("button", "next", ROLE[example.role] + " replies →");
+    next.type = "button";
+    next.style.animationDelay = (stepCount * 130 + 500) + "ms";
+    next.addEventListener("click", () => { play(example, upTo + 1); box.lastElementChild.scrollIntoView({ behavior: "smooth", block: "start" }); });
+    box.append(next);
+  }
+}
+
+function init() {
+  if (location.hash === "#print") { printAll(); return; }
+  const c = DATA.counts, counts = $("counts");
+  [[c.assets, "assets"], [c.work_orders.toLocaleString("en-US"), "work orders"], [c.sections, "doc sections"]].forEach(([n, l]) => {
+    const d = el("div"); d.append(el("b", "", String(n)), el("span", "", l)); counts.append(d);
+  });
+  const list = $("examples"), buttons = [];
+  let role = null;
+  for (const ex of DATA.examples) {
+    if (ex.role !== role) { role = ex.role; const g = el("div", "group"); g.append(el("span", "label", ROLE[role])); list.append(g); }
+    const b = el("button", "ticket", ex.title);
+    b.type = "button";
+    b.addEventListener("click", () => {
+      buttons.forEach((x) => x.removeAttribute("aria-current"));
+      b.setAttribute("aria-current", "true");
+      play(ex, 0);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    buttons.push(b); list.append(b);
+  }
+  // A link can open one example directly: index.html#pump, or index.html#pump/2 for its second turn.
+  const [wanted, turn] = location.hash.slice(1).split("/");
+  const at = Math.max(0, DATA.examples.findIndex((e) => e.id === wanted));
+  buttons[at].click();
+  const upTo = Math.min(parseInt(turn, 10) || 1, DATA.examples[at].turns.length) - 1;
+  if (upTo > 0) play(DATA.examples[at], upTo);
+}
+init();
+</script>
+</body>
+</html>
