@@ -107,16 +107,17 @@ Needs Python 3.10 or newer. Nothing to install for these.
 ```bash
 python3 scripts/generate_data.py                 # rebuild the hospital (same seed, same data)
 python3 -m copilot offline                       # walk through the three flows, no model
-python3 -m unittest discover -s tests            # 39 tests
+python3 -m unittest discover -s tests            # 43 tests
 python3 demo/build_demo.py                       # rebuild the showcase page, then open demo/index.html
 python3 evals/build_testset.py                   # rebuild the 80 questions and the answer key
 python3 evals/run_evals.py selftest              # prove the scoring checks work
 ```
 
-These need the AWS phase:
+These call the model, so they need a key. `LLM_PROVIDER` in `.env` picks the route: `bedrock` (the default, with `AWS_BEARER_TOKEN_BEDROCK`) or `anthropic` (the Claude API directly, with `ANTHROPIC_API_KEY`). Same models, prompts, tools and spend cap either way, and every ledger entry and eval run records which route answered. See `.env.example`.
 
 ```bash
 pip install -r requirements.txt
+python3 -m copilot check                         # one tiny call to prove the key and model access
 python3 -m copilot ask nurse "The monitor in room 412 says network disconnected"
 python3 -m copilot chat nurse                    # a conversation with follow-ups
 python3 evals/run_evals.py run --model haiku

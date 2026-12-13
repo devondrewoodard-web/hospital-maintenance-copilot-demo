@@ -133,15 +133,16 @@ def selftest() -> int:
 
 # ----------------------------------------------------------------------- run
 def run(model_key: str, ids: list[str] | None, limit: int | None) -> int:
-    from copilot.llm import BedrockModel
+    from copilot.llm import make_model
 
     questions = [q for q in load_questions() if not ids or q["id"] in ids][:limit]
     budget = Budget()
-    run_dir = RESULTS / f"{datetime.now():%Y%m%d-%H%M}-{model_key}"
+    model = make_model(model_key, budget)   # fails here, before any folder is made, if the route has no key
+    run_dir = RESULTS / f"{datetime.now():%Y%m%d-%H%M}-{model_key}-{model.provider}"
     (run_dir / "cases").mkdir(parents=True, exist_ok=True)
     spent_before = budget.spent()
-    print(f"{len(questions)} questions on {model_key}. Spent so far ${spent_before:.4f} of ${budget.cap_usd:.2f} cap.")
-    model = BedrockModel(model_key, budget)
+    print(f"{len(questions)} questions on {model.model_id} via {model.provider}. "
+          f"Spent so far ${spent_before:.4f} of ${budget.cap_usd:.2f} cap.")
     cases = []
     for i, q in enumerate(questions, 1):
         case = run_case(q, model, run_dir / "state")
@@ -153,7 +154,7 @@ def run(model_key: str, ids: list[str] | None, limit: int | None) -> int:
         if r.get("stopped") == "budget":
             print("Spend cap reached. Stopping the run.")
             break
-    summary = {"run": run_dir.name, "model": model_key, "bedrock_model_id": config.MODELS[model_key]["bedrock_id"],
+    summary = {"run": run_dir.name, "model": model_key, "provider": model.provider, "model_id": model.model_id,
                "questions": len(cases), "cost_usd": round(budget.spent() - spent_before, 4),
                "input_tokens": sum(c["result"]["input_tokens"] for c in cases),
                "output_tokens": sum(c["result"]["output_tokens"] for c in cases),

@@ -54,7 +54,8 @@ class Budget:
                 f"up to ${worst:.4f}. No model call was made.")
         return worst
 
-    def record(self, model_key: str, input_tokens: int, output_tokens: int, label: str = "") -> float:
+    def record(self, model_key: str, input_tokens: int, output_tokens: int, label: str = "",
+               provider: str = "") -> float:
         """Writes one call to the ledger. Cached input tokens are passed in as input tokens
         and priced at the full input rate, so the ledger never under-counts."""
         cost = price(model_key, input_tokens, output_tokens)
@@ -63,7 +64,7 @@ class Budget:
             f.write(json.dumps({
                 "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "model": model_key, "input_tokens": input_tokens, "output_tokens": output_tokens,
-                "cost_usd": round(cost, 6), "label": label,
+                "cost_usd": round(cost, 6), "label": label, "provider": provider,
             }) + "\n")
         return cost
 

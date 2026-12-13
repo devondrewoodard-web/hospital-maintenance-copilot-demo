@@ -2,11 +2,12 @@
 
     python3 -m copilot offline                      free walk-through of the three flows, no model
     python3 -m copilot spend                        what has been spent against the cap
-    python3 -m copilot check [haiku|sonnet]         one tiny call: proves the key, region and model access (needs AWS)
-    python3 -m copilot ask nurse "monitor in room 412 says network disconnected"     (needs AWS)
-    python3 -m copilot chat nurse                   a conversation: type follow-ups, empty line to end (needs AWS)
+    python3 -m copilot check [haiku|sonnet]         one tiny call: proves the key and model access (needs a key)
+    python3 -m copilot ask nurse "monitor in room 412 says network disconnected"     (needs a key)
+    python3 -m copilot chat nurse                   a conversation: type follow-ups, empty line to end (needs a key)
 
-`ask` and `chat` take --model haiku|sonnet.
+`ask` and `chat` take --model haiku|sonnet. The route comes from LLM_PROVIDER in .env:
+bedrock (default, AWS_BEARER_TOKEN_BEDROCK) or anthropic (ANTHROPIC_API_KEY).
 """
 from __future__ import annotations
 
@@ -55,11 +56,13 @@ def main(argv: list[str]) -> int:
         print(json.dumps(Budget().summary(), indent=2))
         return 0
     if len(argv) >= 1 and argv[0] == "check":
-        from .llm import BedrockModel, ModelUnavailable
+        from .llm import ModelUnavailable, make_model
         key = argv[1] if len(argv) > 1 else config.DEFAULT_MODEL
-        print(f"Region {config.AWS_REGION}, model {config.MODELS[key]['bedrock_id']}")
         try:
-            print(json.dumps(BedrockModel(key).ping(), indent=2))
+            model = make_model(key)
+            where = f", region {model.region}" if model.provider == "bedrock" else ""
+            print(f"Provider {model.provider}{where}, model {model.model_id}")
+            print(json.dumps(model.ping(), indent=2))
         except ModelUnavailable as e:
             print(f"NOT WORKING YET: {e}")
             return 1
@@ -67,7 +70,7 @@ def main(argv: list[str]) -> int:
         return 0
     if len(argv) >= 2 and argv[0] in ("ask", "chat"):
         from .agent import Copilot
-        from .llm import BedrockModel
+        from .llm import ModelUnavailable, make_model
         model_key = config.DEFAULT_MODEL
         if "--model" in argv:
             model_key = argv[argv.index("--model") + 1]
@@ -80,13 +83,18 @@ def main(argv: list[str]) -> int:
                   f"${result.cost_usd:.4f}; tools: {[t['tool'] for t in result.tool_calls]}; "
                   f"issues: {result.issues or 'none'}]")
 
+        try:
+            model = make_model(model_key)
+        except ModelUnavailable as e:
+            print(f"NOT WORKING YET: {e}")
+            return 1
         if argv[0] == "ask":
             if len(argv) < 3:
                 print(__doc__)
                 return 1
-            show(Copilot(argv[1], BedrockModel(model_key)).ask(argv[2], label="cli"))
+            show(Copilot(argv[1], model).ask(argv[2], label="cli"))
             return 0
-        copilot = Copilot(argv[1], BedrockModel(model_key))   # one object is one conversation
+        copilot = Copilot(argv[1], model)   # one object is one conversation
         print(f"Talking to the copilot as a {argv[1]}. Empty line to end.")
         while True:
             try:

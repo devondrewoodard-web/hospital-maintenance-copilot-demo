@@ -1,9 +1,16 @@
 """Model clients.
 
-`BedrockModel` calls Claude on Amazon Bedrock through the Anthropic SDK's
-`AnthropicBedrock` client (the bedrock-runtime endpoint). It reaches the endpoint
-and authenticates, but has NOT completed a call yet: the AWS account still refuses
-Anthropic models (403). Nothing here is proven until `python -m copilot check` passes.
+Claude can be reached two ways, picked by LLM_PROVIDER in .env (`make_model` reads it):
+
+- "bedrock" (the default): Amazon Bedrock, through the Anthropic SDK's `AnthropicBedrock`
+  client and a Bedrock API key in AWS_BEARER_TOKEN_BEDROCK. It reaches AWS and the key is
+  accepted, but the new account refuses Anthropic models (403, quotas at 0), so no Bedrock
+  call has completed yet.
+- "anthropic": the Claude API directly, through the SDK's `Anthropic` client and
+  ANTHROPIC_API_KEY. Same models, same request shape, same spend cap.
+
+Both expose the same `create()` and `ping()`, so the rest of the app never knows which one
+it has. Nothing here is proven until `python -m copilot check` passes on that route.
 
 `ScriptedModel` plays back prepared replies. It costs nothing and lets the tool
 loop, the guardrails and the spend cap be tested without any cloud account.
@@ -11,6 +18,7 @@ loop, the guardrails and the spend cap be tested without any cloud account.
 from __future__ import annotations
 
 import json
+import os
 from types import SimpleNamespace
 
 from . import config
@@ -25,22 +33,38 @@ def _prompt_chars(system: str, tools: list[dict], messages: list[dict]) -> int:
     return len(system) + len(json.dumps(tools)) + len(json.dumps(messages, default=str))
 
 
-class BedrockModel:
-    def __init__(self, model_key: str = config.DEFAULT_MODEL, budget: Budget | None = None,
-                 region: str | None = None, effort: str | None = None):
-        try:
-            from anthropic import AnthropicBedrock
-        except ImportError as e:  # pragma: no cover - needs the SDK installed
-            raise ModelUnavailable("The Anthropic SDK is not installed. Run: pip install -r requirements.txt") from e
+def make_model(model_key: str | None = None, budget: Budget | None = None, provider: str | None = None,
+               effort: str | None = None):
+    """The one place the app gets a model. Provider: the argument, else LLM_PROVIDER, else bedrock."""
+    provider = (provider or config.LLM_PROVIDER).strip().lower()
+    model_key = model_key or config.DEFAULT_MODEL
+    if model_key not in config.MODELS:
+        raise ModelUnavailable(f"Unknown model '{model_key}'. Use one of: {', '.join(config.MODELS)}.")
+    if provider == "bedrock":
+        return BedrockModel(model_key, budget, effort=effort)
+    if provider == "anthropic":
+        return AnthropicModel(model_key, budget, effort=effort)
+    raise ModelUnavailable(f"LLM_PROVIDER is '{provider}'. Use one of: {', '.join(config.PROVIDERS)}.")
+
+
+class _ClaudeModel:
+    """What both routes share: the request, prompt caching, the spend cap and the ledger."""
+
+    provider = ""          # "bedrock" | "anthropic"
+    service = ""           # how errors name the service
+    id_field = ""          # which model ID in config.MODELS this route uses
+
+    def __init__(self, model_key: str, budget: Budget | None, effort: str | None):
         self.model_key = model_key
-        self.model_id = config.MODELS[model_key]["bedrock_id"]
+        self.model_id = config.MODELS[model_key][self.id_field]
         self.budget = budget or Budget()
         self.effort = effort
         self.use_cache = config.USE_PROMPT_CACHE
         self.served_model: str | None = None
-        # A Bedrock API key in AWS_BEARER_TOKEN_BEDROCK is used if set; otherwise the
-        # standard AWS chain (environment, profile or role).
-        self.client = AnthropicBedrock(aws_region=region or config.AWS_REGION)
+        self.client = self._client()
+
+    def _client(self):  # pragma: no cover - each route builds its own
+        raise NotImplementedError
 
     def create(self, system: str, tools: list[dict], messages: list[dict], label: str = ""):
         # The cap is checked before the call, against this call's worst case.
@@ -53,14 +77,14 @@ class BedrockModel:
         return self._account(response, label)
 
     def ping(self) -> dict:
-        """One tiny call to prove credentials, region and model access. Costs a fraction of a cent."""
+        """One tiny call to prove credentials and model access. Costs a fraction of a cent."""
         self.budget.check(self.model_key, 200, 300)
         response = self._send(dict(model=self.model_id, max_tokens=300,
                                    messages=[{"role": "user", "content": "Reply with the single word: ready"}]),
                               cache=False)
         self._account(response, "ping")
         reply = " ".join(b.text for b in response.content if b.type == "text").strip()
-        return {"reply": reply, "asked_for": self.model_id, "served_by": response.model,
+        return {"provider": self.provider, "reply": reply, "asked_for": self.model_id, "served_by": response.model,
                 "input_tokens": response.billed_input_tokens, "output_tokens": response.usage.output_tokens,
                 "cost_usd": response.cost_usd, "stop_reason": response.stop_reason}
 
@@ -77,32 +101,74 @@ class BedrockModel:
                     self.use_cache = False  # this endpoint does not take the top-level field; go on without it
             return self.client.messages.create(**kwargs)
         except anthropic.BadRequestError as e:
-            raise ModelUnavailable(f"Bedrock rejected the request (400): {e}") from e
+            raise ModelUnavailable(f"{self.service} rejected the request (400): {e}") from e
         except anthropic.AuthenticationError as e:
-            raise ModelUnavailable(f"AWS credentials were rejected (401): {e}") from e
+            raise ModelUnavailable(f"{self.service} rejected the credentials (401). {self.key_hint} [{e}]") from e
         except anthropic.PermissionDeniedError as e:
-            raise ModelUnavailable("The AWS account refused this model (403). The key is fine; the account "
-                                   f"does not have access to the model yet. AWS said: {e}") from e
+            raise ModelUnavailable(f"{self.service} refused this model (403). {self.refused_hint} Said: {e}") from e
         except anthropic.NotFoundError as e:
-            raise ModelUnavailable(f"Model {self.model_id} was not found in this region (404): {e}") from e
+            raise ModelUnavailable(f"{self.service} has no model {self.model_id} here (404): {e}") from e
         except anthropic.RateLimitError as e:
-            raise ModelUnavailable("Rate limited by Bedrock after the SDK's retries (429).") from e
+            raise ModelUnavailable(f"Rate limited by {self.service} after the SDK's retries (429): {e}") from e
         except anthropic.APIStatusError as e:
-            raise ModelUnavailable(f"Bedrock returned an error ({e.status_code}): {e}") from e
+            raise ModelUnavailable(f"{self.service} returned an error ({e.status_code}): {e}") from e
         except anthropic.APIConnectionError as e:
-            raise ModelUnavailable(f"Could not reach Bedrock: {e}") from e
-        except RuntimeError as e:  # the SDK raises this when it finds no AWS credentials at all
-            raise ModelUnavailable("No AWS credentials found. Put a Bedrock API key in .env as "
-                                   f"AWS_BEARER_TOKEN_BEDROCK (see .env.example). [{e}]") from e
+            raise ModelUnavailable(f"Could not reach {self.service}: {e}") from e
+        except RuntimeError as e:  # AnthropicBedrock raises this when it finds no AWS credentials at all
+            raise ModelUnavailable(f"No credentials found for {self.service}. {self.key_hint} [{e}]") from e
 
     def _account(self, response, label: str):
         self.served_model = getattr(response, "model", None)
         u = response.usage
         input_tokens = (u.input_tokens + (getattr(u, "cache_read_input_tokens", 0) or 0)
                         + (getattr(u, "cache_creation_input_tokens", 0) or 0))
-        response.cost_usd = self.budget.record(self.model_key, input_tokens, u.output_tokens, label)
+        response.cost_usd = self.budget.record(self.model_key, input_tokens, u.output_tokens, label,
+                                               provider=self.provider)
         response.billed_input_tokens = input_tokens
         return response
+
+
+class BedrockModel(_ClaudeModel):
+    provider = "bedrock"
+    service = "Amazon Bedrock"
+    id_field = "bedrock_id"
+    key_hint = "Put a Bedrock API key in .env as AWS_BEARER_TOKEN_BEDROCK (see .env.example)."
+    refused_hint = "The key is fine; the AWS account does not have access to the model yet."
+
+    def __init__(self, model_key: str = config.DEFAULT_MODEL, budget: Budget | None = None,
+                 region: str | None = None, effort: str | None = None):
+        self.region = region or config.AWS_REGION
+        super().__init__(model_key, budget, effort)
+
+    def _client(self):
+        try:
+            from anthropic import AnthropicBedrock
+        except ImportError as e:  # pragma: no cover - needs the SDK installed
+            raise ModelUnavailable("The Anthropic SDK is not installed. Run: pip install -r requirements.txt") from e
+        # A Bedrock API key in AWS_BEARER_TOKEN_BEDROCK is used if set; otherwise the
+        # standard AWS chain (environment, profile or role).
+        return AnthropicBedrock(aws_region=self.region)
+
+
+class AnthropicModel(_ClaudeModel):
+    provider = "anthropic"
+    service = "the Claude API"
+    id_field = "anthropic_id"
+    key_hint = "Put an API key from platform.claude.com in .env as ANTHROPIC_API_KEY (see .env.example)."
+    refused_hint = "Check that the API key's organization can use this model."
+
+    def __init__(self, model_key: str = config.DEFAULT_MODEL, budget: Budget | None = None,
+                 effort: str | None = None):
+        super().__init__(model_key, budget, effort)
+
+    def _client(self):
+        try:
+            from anthropic import Anthropic
+        except ImportError as e:  # pragma: no cover - needs the SDK installed
+            raise ModelUnavailable("The Anthropic SDK is not installed. Run: pip install -r requirements.txt") from e
+        if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+            raise ModelUnavailable(f"No Anthropic API key found. {self.key_hint}")
+        return Anthropic()
 
 
 # ---------------------------------------------------------------- offline

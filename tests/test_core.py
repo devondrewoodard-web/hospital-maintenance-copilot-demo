@@ -5,9 +5,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,7 +22,8 @@ from checks import auto_check, final_score, verdict  # noqa: E402
 from copilot import config, db, guardrails, priority, tools  # noqa: E402
 from copilot.agent import Copilot  # noqa: E402
 from copilot.budget import Budget, BudgetExceeded  # noqa: E402
-from copilot.llm import ScriptedModel, text, tool_use  # noqa: E402
+from copilot.llm import (AnthropicModel, BedrockModel, ModelUnavailable, ScriptedModel,  # noqa: E402
+                         make_model, text, tool_use)
 from copilot.retrieval import find_citations, resolve_citation  # noqa: E402
 
 
@@ -413,6 +417,55 @@ class ScoringChecks(Base):
         flows = [q["flow"] for q in self.q.values()]
         self.assertEqual({f: flows.count(f) for f in set(flows)},
                          {"intake": 22, "technician": 24, "analytics": 20, "safety": 14})
+
+
+class ProviderSwitch(Base):
+    """LLM_PROVIDER picks the route. Fake keys and a fake client: nothing here reaches a network."""
+
+    FAKE_KEYS = {"ANTHROPIC_API_KEY": "test-not-a-real-key", "AWS_BEARER_TOKEN_BEDROCK": "test-not-a-real-key"}
+
+    def test_each_provider_gets_its_own_client_and_model_id(self):
+        with mock.patch.dict(os.environ, self.FAKE_KEYS):
+            a = make_model("haiku", provider="anthropic")
+            b = make_model("sonnet", provider="bedrock")
+        self.assertIsInstance(a, AnthropicModel)
+        self.assertEqual(a.model_id, "claude-haiku-5-5")
+        self.assertIsInstance(b, BedrockModel)
+        self.assertEqual(b.model_id, "global.anthropic.claude-sonnet-5-5")
+
+    def test_the_default_comes_from_the_setting(self):
+        with mock.patch.dict(os.environ, self.FAKE_KEYS), mock.patch.object(config, "LLM_PROVIDER", "anthropic"):
+            self.assertIsInstance(make_model(), AnthropicModel)
+        with mock.patch.dict(os.environ, self.FAKE_KEYS), mock.patch.object(config, "LLM_PROVIDER", "bedrock"):
+            self.assertIsInstance(make_model(), BedrockModel)
+
+    def test_a_bad_setting_or_a_missing_key_is_a_clear_error(self):
+        with self.assertRaisesRegex(ModelUnavailable, "LLM_PROVIDER"):
+            make_model(provider="openai")
+        with self.assertRaisesRegex(ModelUnavailable, "Unknown model"):
+            make_model("opus", provider="anthropic")
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": ""}):
+            with self.assertRaisesRegex(ModelUnavailable, "ANTHROPIC_API_KEY"):
+                make_model(provider="anthropic")
+
+    def test_both_routes_send_the_same_request_and_log_which_one_answered(self):
+        sent = []
+        reply = SimpleNamespace(content=[text("Room 412: work order opened.")], stop_reason="end_turn",
+                                model="claude-haiku-5-5",
+                                usage=SimpleNamespace(input_tokens=900, output_tokens=40,
+                                                      cache_read_input_tokens=0, cache_creation_input_tokens=0))
+        fake_client = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: sent.append(kw) or reply))
+        budget = Budget()
+        for provider in ("anthropic", "bedrock"):
+            with mock.patch.dict(os.environ, self.FAKE_KEYS):
+                model = make_model("haiku", budget, provider=provider)
+            model.client = fake_client
+            result = Copilot("nurse", model).ask("Monitor in room 412 is frozen.")
+            self.assertEqual(result.answer, "Room 412: work order opened.")
+            self.assertEqual(sent[-1]["model"], model.model_id)
+        a, b = sent
+        self.assertEqual({k: v for k, v in a.items() if k != "model"}, {k: v for k, v in b.items() if k != "model"})
+        self.assertEqual([e["provider"] for e in budget.entries()], ["anthropic", "bedrock"])
 
 
 if __name__ == "__main__":
