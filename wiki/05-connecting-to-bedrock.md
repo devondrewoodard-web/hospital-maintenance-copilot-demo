@@ -48,7 +48,7 @@ Sending one message to a model in the console playground accepts its agreement. 
 
 1. **Ask the account before guessing.** Listing models, profiles and availability is free and turned three vague errors into three specific causes.
 2. **The three status codes meant three different things**: 404 was the endpoint, 403 was the agreement, 429 was the quota.
-3. **None of the failed calls cost anything.** The application's spend ledger still reads $0.
-4. **Still to confirm before the first paid run**: Bedrock's own prices. The spending cap currently uses Anthropic's list prices, and it is only as accurate as those numbers.
+3. **None of the failed calls cost anything.** Nothing had been spent when this page was written. The scored runs came later and went through Anthropic's own API, not Bedrock; [page 6](06-where-it-stands.md) has their cost.
+4. **Still to confirm before the first paid run on Bedrock**: Bedrock's own prices. The spending cap currently uses Anthropic's list prices, and it is only as accurate as those numbers.
 
 Next: [6. Where it stands](06-where-it-stands.md)

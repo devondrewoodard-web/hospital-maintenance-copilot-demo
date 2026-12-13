@@ -145,11 +145,24 @@ class LocalSearch:
         return scored[:k]
 
 
-CITATION = re.compile(r"\[((?:MAN|POL|SITE)-[A-Z0-9-]+ (?:§[\d.]+|App\. [A-Z]))\]")
+_BRACKET = re.compile(r"\[([^\[\]]*\b(?:MAN|POL|SITE)-[A-Z0-9][^\[\]]*)\]")
+_CITED = re.compile(r"\b((?:MAN|POL|SITE)-[A-Z0-9]+(?:-[A-Z0-9]+)*)|(§\s?\d+(?:\.\d+)*|App(?:\.|endix)\s?[A-Z]\b)")
 
 
 def find_citations(answer: str) -> list[str]:
-    return [c.rstrip(".") for c in CITATION.findall(answer)]
+    """Every section cited in square brackets. One bracket can hold several, as in
+    "[MAN-CH500 §4.1, §7]", or say more than the section, as in "[MAN-PM7 §3.1, step 7]".
+    Each section is returned on its own, so none of them skips the check that it is real."""
+    found = []
+    for inside in _BRACKET.findall(answer):
+        doc = None
+        for name, section in _CITED.findall(inside):
+            if name:
+                doc = name
+            elif doc:
+                section = re.sub(r"^App(?:\.|endix)\s?", "App. ", section).replace("§ ", "§")
+                found.append(f"{doc} {section}")
+    return found
 
 
 def resolve_citation(cite: str, known_ids) -> str | None:

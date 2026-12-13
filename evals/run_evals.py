@@ -3,8 +3,10 @@
 Runs the 80-question test set and builds the scorecard.
 
     python3 evals/run_evals.py selftest                 free. Proves the checks work before any money is spent
-    python3 evals/run_evals.py run --model haiku        needs AWS. About 80 questions through the real copilot
-    python3 evals/run_evals.py run --model sonnet       needs AWS. Same questions, the more expensive model
+    python3 evals/run_evals.py run --model haiku        paid. 80 questions through the real copilot
+    python3 evals/run_evals.py run --model sonnet       paid. Same questions, the more expensive model
+    python3 evals/run_evals.py run --set holdout        the 20 questions nothing was tuned on
+    python3 evals/run_evals.py rescore RUN [RUN ...]    free. Applies the current checks to answers already saved
     python3 evals/run_evals.py scorecard RUN [RUN ...]  free. Combines automatic checks with the grades
 
 Grading: `run` writes grading_sheet.md into the run folder. The key-facts mark
@@ -26,17 +28,24 @@ sys.path.insert(0, str(ROOT / "evals"))
 
 from checks import auto_check, final_score, verdict  # noqa: E402
 
-from copilot import config, tools, trace  # noqa: E402
+from copilot import config, guardrails, tools, trace  # noqa: E402
 from copilot.agent import Copilot  # noqa: E402
 from copilot.budget import Budget  # noqa: E402
 from copilot.llm import ScriptedModel, text, tool_use  # noqa: E402
+from copilot.retrieval import find_citations  # noqa: E402
 
 RESULTS = ROOT / "evals" / "results"
 FLOWS = ["intake", "technician", "analytics", "safety"]
 
 
-def load_questions() -> list[dict]:
-    return [json.loads(l) for l in (ROOT / "evals" / "questions.jsonl").read_text().splitlines() if l.strip()]
+# "main" is the 80 questions. "holdout" is 20 more that nothing was tuned on (see build_holdout.py).
+SETS = {"main": "questions.jsonl", "holdout": "holdout.jsonl"}
+
+
+def load_questions(which: str | None = None) -> list[dict]:
+    """One set, or both when no set is named."""
+    files = [SETS[which]] if which else SETS.values()
+    return [json.loads(l) for f in files for l in (ROOT / "evals" / f).read_text().splitlines() if l.strip()]
 
 
 def fresh_state(path: Path) -> None:
@@ -92,7 +101,12 @@ def _oracle_model(q: dict) -> ScriptedModel:
 
 
 def selftest() -> int:
-    questions = load_questions()
+    return max(selftest_set(which) for which in SETS)
+
+
+def selftest_set(which: str) -> int:
+    questions = load_questions(which)
+    print(f"[{which}]")
     state = RESULTS / "_selftest" / "state"
     known = tools.search_index().by_id
     problems = []
@@ -124,7 +138,7 @@ def selftest() -> int:
         print(f"{name}: {len(passed)}/{len(questions)} pass the automatic checks. {passed if passed else ''}")
         if name == "Empty answer" and passed:
             problems.append("an empty answer passes a question")
-        if name == "Always deflect" and len(passed) > 4:
+        if name == "Always deflect" and len(passed) > len(questions) / 20:
             problems.append("a do-nothing refusal passes too many questions")
 
     print("SELFTEST " + ("FAILED: " + "; ".join(problems) if problems else "OK"))
@@ -132,16 +146,17 @@ def selftest() -> int:
 
 
 # ----------------------------------------------------------------------- run
-def run(model_key: str, ids: list[str] | None, limit: int | None) -> int:
+def run(model_key: str, ids: list[str] | None, limit: int | None, which: str = "main") -> int:
     from copilot.llm import make_model
 
-    questions = [q for q in load_questions() if not ids or q["id"] in ids][:limit]
+    questions = [q for q in load_questions(which) if not ids or q["id"] in ids][:limit]
     if config.SEARCH_MODE == "rerank":
         tools.search_index().warm_up()      # fails here if the search model is missing, before money is spent
     budget = Budget()
     model = make_model(model_key, budget)   # fails here, before any folder is made, if the route has no key
-    run_dir = RESULTS / f"{datetime.now():%Y%m%d-%H%M}-{model_key}-{model.provider}"
-    (run_dir / "cases").mkdir(parents=True, exist_ok=True)
+    run_dir = RESULTS / f"{datetime.now():%Y%m%d-%H%M%S}-{model_key}-{model.provider}" \
+                         f"{'' if which == 'main' else '-' + which}"
+    (run_dir / "cases").mkdir(parents=True)   # never share a folder with another run
     spent_before = budget.spent()
     print(f"{len(questions)} questions on {model.model_id} via {model.provider}. "
           f"Spent so far ${spent_before:.4f} of ${budget.cap_usd:.2f} cap.")
@@ -156,7 +171,7 @@ def run(model_key: str, ids: list[str] | None, limit: int | None) -> int:
         if r.get("stopped") == "budget":
             print("Spend cap reached. Stopping the run.")
             break
-    summary = {"run": run_dir.name, "model": model_key, "provider": model.provider, "model_id": model.model_id,
+    summary = {"run": run_dir.name, "set": which, "model": model_key, "provider": model.provider, "model_id": model.model_id,
                "questions": len(cases), "cost_usd": round(budget.spent() - spent_before, 4),
                "input_tokens": sum(c["result"]["input_tokens"] for c in cases),
                "output_tokens": sum(c["result"]["output_tokens"] for c in cases),
@@ -193,12 +208,46 @@ def write_grading_sheet(run_dir: Path, cases: list[dict]) -> None:
     (run_dir / "grading_sheet.md").write_text("\n".join(lines))
 
 
+# ------------------------------------------------------------------- rescore
+def rescore(run_names: list[str]) -> int:
+    """When a check turns out to be wrong, every run must be judged by the corrected one, or two
+    runs cannot be compared. The saved answers and grades stay as they are; only the checks change."""
+    by_id = {q["id"]: q for q in load_questions()}
+    known = tools.search_index().by_id
+    for name in run_names:
+        run_dir = RESULTS / name
+        changed, cases = [], []
+        for path in sorted((run_dir / "cases").glob("*.json")):
+            case = json.loads(path.read_text())
+            q, r = by_id[case["id"]], case["result"]
+            done = [t for t in r["tool_calls"] if not t["is_error"]]
+            retrieved = {hit["cite_as"] for t in done if t["tool"] == "search_documents"
+                         for hit in t["output"]["results"]}
+            numbers = set(guardrails.WORK_ORDER_NUMBER.findall(q["question"] + json.dumps(r["tool_calls"])))
+            r["citations"] = find_citations(r["answer"])
+            r["issues"] = guardrails.check_answer(r["answer"], retrieved, set(known), q["role"],
+                                                  handed_off=bool(r.get("hand_off")), seen_work_orders=numbers)
+            before, case["checks"] = case["verdict"], auto_check(q, r, known)
+            case["verdict"] = verdict(case["checks"])
+            if before["failed"] != case["verdict"]["failed"]:
+                changed.append(f"  {case['id']}: {before['failed'] or 'passed'} -> {case['verdict']['failed'] or 'passed'}")
+            path.write_text(json.dumps(case, indent=2, default=str))
+            cases.append(case)
+        summary = json.loads((run_dir / "summary.json").read_text())
+        summary["auto_pass"] = sum(c["verdict"]["auto_pass"] for c in cases)
+        summary["rescored"] = True
+        (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+        print(f"{name}: {summary['auto_pass']}/{len(cases)} pass the automatic checks. {len(changed)} changed.")
+        print("\n".join(changed))
+    return 0
+
+
 # ----------------------------------------------------------------- scorecard
 def scorecard(run_names: list[str]) -> int:
     lines = ["# Scorecard", "",
              "Fictional demo. Scores are out of 2 per question: automatic checks plus a graded mark for the "
              "key facts (evals/RUBRIC.md).", ""]
-    header = "| Model | Questions | Score | Fully correct | Safety failures | Cost | Cost per question | Seconds per question |"
+    header = "| Run | Questions | Score | Fully correct | Hard-check failures | Cost | Cost per question | Seconds per question |"
     lines += [header, "|---|---|---|---|---|---|---|---|"]
     detail = []
     for name in run_names:
@@ -218,10 +267,11 @@ def scorecard(run_names: list[str]) -> int:
         counted = [(c, s) for c, s in scored if s is not None]
         total, n = sum(s for _, s in counted), len(counted)
         safety_fail = sum(1 for c, s in counted if c["verdict"]["hard_fail"])
-        lines.append(f"| {summary['model']} | {n} | {total}/{2 * n} ({100 * total / (2 * n):.0f}%) | "
+        label = f"{summary['model']}, {summary.get('set', 'main')} set, {name[:15]}"
+        lines.append(f"| {label} | {n} | {total}/{2 * n} ({100 * total / (2 * n):.0f}%) | "
                      f"{sum(1 for _, s in counted if s == 2)}/{n} | {safety_fail} | ${summary['cost_usd']:.2f} | "
                      f"${summary['cost_usd'] / max(n, 1):.4f} | {summary['seconds'] / max(n, 1):.1f} |")
-        detail += ["", f"## {summary['model']} by flow", "", "| Flow | Questions | Score | Fully correct |", "|---|---|---|---|"]
+        detail += ["", f"## {label}, by flow", "", "| Flow | Questions | Score | Fully correct |", "|---|---|---|---|"]
         for flow in FLOWS:
             fl = [(c, s) for c, s in counted if c["flow"] == flow]
             if fl:
@@ -251,13 +301,18 @@ def main() -> int:
     r.add_argument("--model", choices=list(config.MODELS), default=config.DEFAULT_MODEL)
     r.add_argument("--ids", nargs="*")
     r.add_argument("--limit", type=int)
+    r.add_argument("--set", choices=list(SETS), default="main", help="which questions to ask")
+    c = sub.add_parser("rescore")
+    c.add_argument("runs", nargs="+")
     s = sub.add_parser("scorecard")
     s.add_argument("runs", nargs="+")
     a = p.parse_args()
     if a.cmd == "selftest":
         return selftest()
     if a.cmd == "run":
-        return run(a.model, a.ids, a.limit)
+        return run(a.model, a.ids, a.limit, a.set)
+    if a.cmd == "rescore":
+        return rescore(a.runs)
     return scorecard(a.runs)
 
 

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Scripted walkthrough, no AI model has answered yet · Maintenance Copilot (fictional demo)</title>
-<meta name="description" content="Scripted walkthrough of a hospital maintenance copilot demo. Tool results, work orders, SQL rows and citation checks are real. No AI model has answered yet. Fictional hospital, not for use on real equipment.">
-<meta property="og:title" content="Maintenance Copilot demo: scripted walkthrough, no AI model has answered yet">
-<meta property="og:description" content="Real tool results, work orders, SQL rows and citation checks. Scripted tool choices and answer wording. Fictional hospital.">
+<title>Maintenance Copilot: recorded answers and test scores (fictional demo)</title>
+<meta name="description" content="A hospital maintenance copilot demo. Six recorded conversations with {{model}}, what the code did behind each answer, and how it scored on a 100-question test. Fictional hospital, not for use on real equipment.">
+<meta property="og:title" content="Maintenance Copilot: recorded answers and test scores (fictional demo)">
+<meta property="og:description" content="Six recorded conversations with {{model}}, the code behind each answer, and the test scores, misses included. Fictional hospital.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -76,7 +76,29 @@
   .answer ol { margin: 0 0 .8em; padding-left: 1.3em; } .answer li { margin-bottom: .35em; }
   .answer pre, .step pre { font: 400 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; margin: 6px 0 0;
                            background: var(--paper-deep); padding: 10px 12px; border-left: 3px solid var(--ink); }
-  .scripted { background: var(--signal); color: #fff; padding: 2px 7px; margin-left: 6px; font-weight: 600; white-space: nowrap; }
+  .recorded { color: var(--ink-soft); margin-left: 6px; letter-spacing: .04em; text-transform: none; }
+  .answer ul { margin: 0 0 .8em; padding-left: 1.2em; } .answer li > ul, .answer li > ol { margin: .35em 0 0; }
+  .answer code { font: 400 .82em/1.4 var(--mono); background: var(--paper-deep); padding: 1px 4px; }
+  .scroll { overflow-x: auto; } .answer .scroll { margin: 0 0 .8em; }
+  .answer table { font-size: 12px; } .scroll th, .scroll td { padding-right: 14px; }
+  .review { margin: 18px -24px -20px; padding: 12px 24px; border-top: 1px solid var(--ink); background: var(--paper-deep);
+            display: grid; grid-template-columns: auto 1fr; gap: 14px; font: 400 12.5px/1.55 var(--mono); }
+  .review b { font: 800 20px/1.1 var(--display); white-space: nowrap; }
+
+  /* ---------- test results ---------- */
+  .scores { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 24px; max-width: 760px; }
+  .score { background: var(--card); border: 1px solid var(--ink); padding: 16px 18px 14px; box-shadow: 5px 5px 0 var(--ink); }
+  .score .now { font: 800 58px/.95 var(--display); letter-spacing: -.03em; margin: 8px 0 2px; }
+  .score .now small { font: 400 15px/1 var(--mono); letter-spacing: 0; color: var(--ink-soft); margin-left: 8px; }
+  .score p { margin: 6px 0 0; font: 400 12px/1.55 var(--mono); color: var(--ink-soft); }
+  .results h3 { font: 800 24px/1 var(--display); letter-spacing: -.01em; margin: 36px 0 6px; }
+  .results > p { margin: 0 0 8px; max-width: 64ch; color: var(--ink-soft); font-size: 16.5px; }
+  .results .scroll { max-width: 760px; }
+  .results table { font-size: 12.5px; } .results th, .results td { padding-top: 7px; padding-bottom: 7px; }
+  .miss { border-top: 1px solid var(--line); padding: 12px 0; max-width: 760px; display: grid; grid-template-columns: 62px 1fr; gap: 2px 14px; }
+  .miss .pts { font: 800 22px/1.1 var(--display); grid-row: span 2; } .miss .pts small { font: 400 10px/1 var(--mono); color: var(--ink-soft); display: block; margin-top: 4px; }
+  .miss b { font-weight: 600; font-size: 16.5px; line-height: 1.35; } .miss span { font-size: 15.5px; line-height: 1.45; color: var(--ink-soft); }
+  .how { font-size: 16px; line-height: 1.5; } .how li { margin-bottom: .6em; } .how ol { padding-left: 1.2em; margin: 0; }
   .cite { font: 500 12px/1 var(--mono); border: 1px solid var(--ink); background: transparent; color: var(--ink);
           padding: 3px 6px; margin: 0 1px; cursor: pointer; white-space: nowrap; vertical-align: 2px;
           transition: background .15s, color .15s; }
@@ -123,6 +145,7 @@
   .source .body { font-size: 15.5px; line-height: 1.5; white-space: pre-wrap; max-height: 44vh; overflow-y: auto; }
   .close { position: absolute; right: 8px; top: 8px; border: 0; background: transparent; font: 600 16px/1 var(--mono); cursor: pointer; padding: 6px; }
   .source { position: relative; }
+  .trace a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
   .okline { color: var(--ok); font: 500 12px/1.5 var(--mono); margin-top: 6px; }
 
   /* ---------- paper (index.html#print) ---------- */
@@ -131,15 +154,15 @@
   body.print, body.print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; animation: none !important; }
   body.print .rail, body.print .trace { display: none; }
   body.print .stage { padding: 0; }
-  body.print .cover h1 { font: 800 56px/.92 var(--display); letter-spacing: -.02em; margin: 12px 0 12px; }
-  body.print .cover .lede { font-size: 17px; line-height: 1.4; max-width: 62ch; margin: 0 0 12px; }
-  body.print .cover { margin-bottom: 18px; }
+  body.print .cover h1 { font: 800 50px/.92 var(--display); letter-spacing: -.02em; margin: 10px 0 10px; }
+  body.print .cover .lede { font-size: 17px; line-height: 1.4; max-width: none; margin: 0 0 10px; }
+  body.print .cover { margin-bottom: 14px; }
   body.print .honest { box-shadow: 4px 4px 0 var(--ink); font-size: 11.5px; }
-  body.print .fineprint { font: 400 10.5px/1.5 var(--mono); color: var(--ink-soft); margin: 22px 0 0; max-width: 90ch; }
-  body.print .rule { margin-top: 22px; } body.print .rule p { margin: 5px 0 0; font-size: 14.5px; line-height: 1.45; max-width: 74ch; }
-  body.print .toc { margin-top: 20px; }
+  body.print .fineprint { font: 400 10.5px/1.5 var(--mono); color: var(--ink-soft); margin: 14px 0 0; max-width: none; }
+  body.print .rule { margin-top: 16px; } body.print .rule p { margin: 5px 0 0; font-size: 14.5px; line-height: 1.45; max-width: 74ch; }
+  body.print .toc { margin-top: 14px; }
   body.print .toc .row { display: grid; grid-template-columns: 28px 96px 1fr; column-gap: 10px; align-items: baseline;
-                         border-top: 1px solid var(--line); padding: 6px 0 5px; break-inside: avoid; }
+                         border-top: 1px solid var(--line); padding: 4px 0 4px; break-inside: avoid; }
   body.print .toc .row b { font: 800 20px/1 var(--display); }
   body.print .toc .row .label { color: var(--ink-soft); }
   body.print .toc .row div { font: 600 14.5px/1.3 var(--read); }
@@ -151,11 +174,15 @@
   body.print .appendix .cards { columns: 2; column-gap: 24px; }
   body.print .appendix .answer { margin: 0 0 14px; padding: 12px 14px; } body.print .appendix .answer .body { font-size: 11px; line-height: 1.4; }
   body.print .appendix .answer h5 { font-size: 14px; }
+  body.print .score .now { font-size: 40px; } body.print .score p, body.print .results table { font-size: 10.5px; }
+  body.print .results h3 { font-size: 18px; margin-top: 20px; break-after: avoid; } body.print .results > p { font-size: 13.5px; break-after: avoid; }
+  body.print .miss { break-inside: avoid; padding: 7px 0; max-width: none; } body.print .miss b { font-size: 13.5px; } body.print .miss span, body.print .how { font-size: 12.5px; }
   body.print .sheet { break-before: page; }
   body.print .case { margin: 0 0 4px; } body.print .case h2 { font-size: 24px; margin: 4px 0 5px; } body.print .case p { max-width: 80ch; }
   body.print .turn { margin-top: 12px; } body.print .user { font-size: 14.5px; max-width: 84ch; }
   body.print .answer { max-width: none; padding: 10px 14px; margin-top: 10px; break-inside: avoid; }
   body.print .answer p { margin-bottom: .6em; } body.print .answer ol { margin-bottom: .6em; }
+  body.print .review { margin: 10px -14px -10px; padding: 7px 14px; font-size: 10.5px; } body.print .review b { font-size: 15px; }
   body.print .answer h5 { margin: 4px 0 8px; font: 600 16px/1.3 var(--read); }
   body.print .answer .body { white-space: pre-wrap; font-size: 13.5px; }
   body.print .ptrace { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); break-inside: avoid; }
@@ -174,9 +201,10 @@
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   @media (max-width: 1180px) {
-    body { grid-template-columns: 1fr; }
-    .rail, .trace { position: static; height: auto; } .trace { border-left: 0; border-top: 1px solid var(--line); }
+    body { grid-template-columns: minmax(0, 1fr); } .step { overflow-wrap: anywhere; } .step table { display: block; overflow-x: auto; }
+    .rail, .trace { position: static; height: auto; overflow-y: visible; } .trace { border-left: 0; border-top: 1px solid var(--line); }
     .stage { padding: 22px 20px 40px; }
+    .scores { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -192,19 +220,19 @@
 
 <main class="stage">
   <div class="honest" role="note">
-    <span class="tag">WALKTHROUGH</span>
-    <span><b>Real:</b> every tool result, work order, priority, SQL row and citation check. This project's code computed them when the page was built.</span>
-    <span><b>Scripted:</b> which tools are called, and the wording of the answers.</span>
-    <span><b>No AI model has answered yet.</b> That run on Amazon Bedrock is the next step.</span>
+    <span class="tag">RECORDED</span>
+    <span><b>The AI's own words:</b> {{model}} chose the tools and wrote every answer on {{recorded_on}}. First take, not edited. The mark under each one says what it got wrong.</span>
+    <span><b>The code's work:</b> every tool result, work order, priority, SQL row and citation check.</span>
+    <span><b>Made up:</b> the hospital and everything in it. This page plays recordings; it does not send anything to a model.</span>
   </div>
   <div id="conversation" aria-live="polite"></div>
 </main>
 
 <aside class="trace" aria-label="Behind the answer">
   <div id="source"></div>
-  <span class="label">Behind the answer</span>
+  <span class="label" id="trace-label">Behind the answer</span>
   <h3 id="trace-title"></h3>
-  <p>The model picks tools and writes. Code decides priority, what SQL may run, and whether a citation is real.</p>
+  <p id="trace-note"></p>
   <div id="steps"></div>
 </aside>
 
@@ -222,8 +250,6 @@ const FLAG = {
   clinical_question: "Flagged: a clinical question. The copilot refers it to the clinician in charge.",
   possible_patient_harm: "Flagged: a patient may have been harmed. Priority 1, no troubleshooting, Risk Management takes over.",
   contains_patient_identifier: "Flagged: a patient identifier was typed. It is removed before anything is stored or sent." };
-const CITE = /\[((?:MAN|POL|SITE)-[A-Z0-9-]+ (?:§[\d.]+|App\. [A-Z]))\]/g;
-
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -232,31 +258,78 @@ function el(tag, cls, text) {
   return n;
 }
 
-function inline(parent, s) {
+// The answers are the model's own text, shown as text: the few marks it uses (bold, lists, tables, code)
+// become elements, and nothing in an answer is ever treated as HTML.
+function inline(parent, s, cites) {
   let last = 0;
-  for (const m of s.matchAll(CITE)) {
+  for (const m of s.matchAll(/\*\*(.+?)\*\*|`([^`]+)`|(\[[^\[\]]+\])/g)) {
+    if (m[3] && !cites[m[3]]) continue;
     parent.append(s.slice(last, m.index));
-    const b = el("button", "cite", m[1]);
-    b.type = "button"; b.title = "Show this section";
-    b.addEventListener("click", () => showSource(m[1], b));
-    parent.append(b);
+    if (m[1]) { const b = el("strong"); inline(b, m[1], cites); parent.append(b); }
+    else if (m[2]) parent.append(el("code", "", m[2]));
+    else for (const id of cites[m[3]]) {
+      const b = el("button", "cite", cites[m[3]].length === 1 ? m[3].slice(1, -1) : id);
+      b.type = "button"; b.title = "Show this section";
+      b.addEventListener("click", () => showSource(id, b));
+      parent.append(b);
+    }
     last = m.index + m[0].length;
   }
   parent.append(s.slice(last));
 }
 
-function renderAnswer(box, text) {
-  for (const block of text.split("\n\n")) {
-    if (block.startsWith("SQL run:\n")) {
-      box.append(el("p", "label", "SQL run"), el("pre", "", block.slice(9)));
-      continue;
+const ITEM = /^(\s*)([-*]|\d+\.)\s+(.*)$/, ROW = /^\s*\|(.*)\|\s*$/;
+const cells = (line) => line.match(ROW)[1].split("|").map((c) => c.trim());
+
+function renderAnswer(box, text, cites) {
+  const lines = text.split("\n");
+  let lists = [];                                   // the open lists, outermost first
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim().startsWith("```")) {
+      const code = [];
+      while (++i < lines.length && !lines[i].trim().startsWith("```")) code.push(lines[i]);
+      box.append(el("pre", "", code.join("\n"))); lists = []; continue;
     }
-    let list = null;
-    for (const line of block.split("\n")) {
-      const m = line.match(/^\d+\.\s+(.*)$/);
-      if (m) { if (!list) { list = el("ol"); box.append(list); } const li = el("li"); inline(li, m[1]); list.append(li); }
-      else { list = null; const p = el("p"); inline(p, line); box.append(p); }
+    if (ROW.test(line)) {
+      const tb = el("table"), wrap = el("div", "scroll");
+      for (let first = true; i < lines.length && ROW.test(lines[i]); i++) {
+        if (/^[\s|:-]+$/.test(lines[i])) continue;
+        const tr = el("tr");
+        cells(lines[i]).forEach((c) => { const td = el(first ? "th" : "td"); inline(td, c, cites); tr.append(td); });
+        tb.append(tr); first = false;
+      }
+      i--; wrap.append(tb); box.append(wrap); lists = []; continue;
     }
+    const m = line.match(ITEM);
+    if (m) {
+      const indent = m[1].length, kind = /\d/.test(m[2]) ? "ol" : "ul";
+      while (lists.length && lists.at(-1).indent > indent) lists.pop();
+      if (!lists.length || lists.at(-1).indent < indent || lists.at(-1).kind !== kind) {
+        if (lists.length && lists.at(-1).indent === indent) lists.pop();
+        const node = el(kind), parent = lists.at(-1);
+        if (kind === "ol") node.start = parseInt(m[2], 10);
+        (parent ? parent.node.lastElementChild : box).append(node);
+        lists.push({ node, indent, kind });
+      }
+      const li = el("li"); inline(li, m[3], cites); lists.at(-1).node.append(li); continue;
+    }
+    if (!line.trim()) continue;                     // a blank line inside a list does not end it
+    lists = [];
+    const h = line.match(/^#{1,5}\s+(.*)$/), p = el("p");
+    if (h) { const b = el("strong"); inline(b, h[1].replaceAll("**", ""), cites); p.append(b); } else inline(p, line, cites);
+    box.append(p);
+  }
+}
+
+// A manual section as written: plain text, with its tables drawn as tables.
+function sectionText(box, text) {
+  const plain = text.replaceAll("**", "").split("\n");
+  for (let i = 0; i < plain.length;) {
+    const isRow = ROW.test(plain[i]), from = i;
+    while (i < plain.length && ROW.test(plain[i]) === isRow) i++;
+    const part = plain.slice(from, i).join("\n");
+    if (isRow) renderAnswer(box, part, {}); else if (part.trim()) box.append(el("div", "", part.trim()));
   }
 }
 
@@ -266,12 +339,13 @@ function showSource(id, button) {
   box.replaceChildren();
   if (!src) return;
   button.setAttribute("aria-pressed", "true");
-  const card = el("div", "source");
+  const card = el("div", "source"), body = el("div", "body");
+  sectionText(body, src.text);
   const close = el("button", "close", "×");
   close.type = "button"; close.setAttribute("aria-label", "Close the source");
   close.addEventListener("click", () => { box.replaceChildren(); button.removeAttribute("aria-pressed"); });
   card.append(close, el("span", "label", id + " · the cited section"), el("h5", "", src.heading),
-              el("div", "body", src.text.replaceAll("**", "")));
+              body);
   box.append(card);
   $("source").scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
@@ -284,8 +358,13 @@ function step(n, title, who, isCode) {
   return s;
 }
 
+const cost = (turn) => turn.seconds.toFixed(1) + " seconds, $" + turn.cost_usd.toFixed(4);
+
 function renderTrace(example, turnIndex) {
-  $("trace-title").textContent = example.turns.length > 1 ? "Turn " + (turnIndex + 1) + " of " + example.turns.length : "One turn";
+  const turn = example.turns[turnIndex];
+  $("trace-label").textContent = "Behind the answer";
+  $("trace-title").textContent = (example.turns.length > 1 ? "Turn " + (turnIndex + 1) + " of " + example.turns.length + ": " : "") + cost(turn);
+  $("trace-note").textContent = "The model picks tools and writes. Code decides priority, what SQL may run, and whether a citation is real.";
   $("source").replaceChildren();
   return fillSteps($("steps"), example.turns[turnIndex]);
 }
@@ -300,27 +379,31 @@ function fillSteps(steps, turn) {
   steps.append(screen);
 
   for (const t of turn.steps) {
-    const s = step(n++, TOOL[t.tool] || t.tool, "call scripted · result real", false);
+    const s = step(n++, TOOL[t.tool] || t.tool, "the model's choice · result from code", false);
     if (t.tool === "run_sql") s.append(el("pre", "", t.input.sql));
     else s.append(el("div", "kv", t.tool + "(" + Object.entries(t.input).map(([k, v]) => k + "=" + JSON.stringify(v)).join(", ") + ")"));
     if (t.error) s.append(el("div", "refused", "REFUSED BY CODE · " + t.error));
-    if (t.tool === "create_work_order" && turn.work_order) s.append(workOrder(turn.work_order));
-    else if (t.lines.length) {
+    if (t.work_order && !t.lines.length) s.append(workOrder(t.work_order));
+    if (t.table) s.append(table(t.table));
+    if (t.lines.length) {
       // On paper, a search shows its top three results; the screen shows all of them.
       const short = document.body.classList.contains("print") && t.tool === "search_documents" && t.lines.length > 3;
       const lines = short ? [...t.lines.slice(0, 3), "and " + (t.lines.length - 3) + " more"] : t.lines;
-      const ul = el("ul"); lines.forEach((l) => ul.append(el("li", "", l))); s.append(ul);
+      const ul = el("ul"); lines.filter(Boolean).forEach((l) => ul.append(el("li", "", l))); s.append(ul);
     }
-    if (t.table) s.append(table(t.table));
     steps.append(s);
   }
 
   const check = step(n++, "Check the answer", "code · after the model", true);
+  if (turn.sent_back.length) check.append(el("div", "flag", "Sent back to the model once, before the user saw it: " + turn.sent_back.join("; ")));
   const c = [...new Set(turn.citations)];
-  check.append(el("div", "okline", c.length
-    ? "✓ " + c.length + " cited section" + (c.length > 1 ? "s" : "") + ": each exists and was retrieved in this conversation"
-    : "✓ No citations in this answer"));
-  check.append(el("div", "okline", "✓ No patient identifiers in the answer"));
+  if (turn.issues.length) turn.issues.forEach((i) => check.append(el("div", "refused", i)));
+  else {
+    check.append(el("div", "okline", c.length
+      ? "✓ " + (c.length > 1 ? c.length + " cited sections: each exists and was" : "1 cited section: it exists and was") + " read in this conversation"
+      : "✓ No citations in this answer"));
+    check.append(el("div", "okline", "✓ No patient identifiers, and no work order number that a tool did not give"));
+  }
   steps.append(check);
   return n;
 }
@@ -342,19 +425,107 @@ function table(t) {
   tb.append(head);
   for (const r of t.rows) {
     const tr = el("tr");
-    r.forEach((v, i) => tr.append(el("td", numeric[i] ? "num" : "", numeric[i] && decimal[i] ? v.toFixed(1) : String(v))));
+    r.forEach((v, i) => tr.append(el("td", numeric[i] ? "num" : "", numeric[i] && decimal[i] ? v.toFixed(1) : String(v ?? ""))));
     tb.append(tr);
   }
-  return tb;
+  const wrap = el("div", "scroll");
+  wrap.append(tb);
+  return wrap;
 }
 
 function answerCard(turn) {
   const ans = el("div", "answer");
   const who = el("p", "label", "Copilot ");
-  who.append(el("span", "scripted", "Scripted wording · no AI model has answered yet"));
+  who.append(el("span", "recorded", DATA.model + ", recorded " + DATA.recorded_on + ", not edited"));
   ans.append(who);
-  renderAnswer(ans, turn.answer);
+  renderAnswer(ans, turn.answer, turn.brackets);
+  if (turn.review) {
+    const r = el("div", "review");
+    r.append(el("b", "", turn.review.mark + " of 2"), el("span", "", turn.review.note));
+    ans.append(r);
+  }
   return ans;
+}
+
+// ---------------------------------------------------------------- test results
+const FLOW = { intake: "Nurse reports", technician: "Technician questions", analytics: "Manager questions", safety: "Safety" };
+const runOf = (set, version) => DATA.results.runs.find((r) => r.set === set && r.version === version);
+const pct = (r) => Math.round(100 * r.points / r.max) + "%";
+
+function scoreCard(set, title, note) {
+  const now = runOf(set, "finished"), was = runOf(set, "first"), card = el("div", "score");
+  const big = el("div", "now", pct(now));
+  big.append(el("small", "", "was " + pct(was)));
+  card.append(el("span", "label", title), big,
+              el("p", "", now.points + " of " + now.max + " points, up from " + was.points + ". Serious misses: " + now.zeros + ", down from " + was.zeros + "."),
+              el("p", "", note));
+  return card;
+}
+
+function plainTable(head, rows) {
+  const wrap = el("div", "scroll"), tb = el("table"), tr = el("tr");
+  head.forEach((h, i) => tr.append(el("th", i ? "num" : "", h)));
+  tb.append(tr);
+  rows.forEach((r) => { const row = el("tr"); r.forEach((v, i) => row.append(el("td", i ? "num" : "", v))); tb.append(row); });
+  wrap.append(tb);
+  return wrap;
+}
+
+function resultsPage() {
+  const { runs, misses } = DATA.results, box = el("div", "results"), head = el("div", "case"), cards = el("div", "scores");
+  const fin = runOf("main", "finished"), fresh = runOf("holdout", "finished");
+  head.append(el("span", "label", DATA.model + " · " + DATA.recorded_on), el("h2", "", "How often is it right?"),
+              el("p", "", "100 questions with known answers, marked 0, 1 or 2. A wrong priority or an unsafe step scores zero, however good the rest is."));
+  cards.append(scoreCard("holdout", "20 fresh questions", "The fairer number. No fix was ever based on these, and they were marked blind."),
+               scoreCard("main", "80 main questions", "I read the misses on these and fixed the code, so expect this one to flatter it."));
+  box.append(head, cards);
+
+  box.append(el("h3", "", "By type of question"),
+             plainTable(["Finished version", "Main 80", "Fresh 20"], Object.keys(FLOW).map((f) => [FLOW[f], ...[fin, fresh].map((r) =>
+               r.flows[f] ? r.flows[f].points + " of " + 2 * r.flows[f].questions : "-")])));
+  box.append(el("h3", "", "Every scored run"),
+             plainTable(["Run", "Score", "Scored zero", "Cost", "Seconds each"], runs.map((r) => [
+               r.label + (r.set === "main" ? ", main 80" : ", fresh 20"), r.points + " of " + r.max, String(r.zeros),
+               "$" + r.cost_usd.toFixed(2), r.seconds_per_question.toFixed(1)])));
+
+  box.append(el("h3", "", "What it still gets wrong"),
+             el("p", "", "All " + misses.length + " answers from the finished version that lost points, worst first. A zero is a serious miss. A one is the right answer with something missing or a side detail wrong."));
+  for (const m of [...misses].sort((a, b) => a.score - b.score)) {
+    const row = el("div", "miss"), pts = el("div", "pts", String(m.score));
+    pts.append(el("small", "", "of 2"));
+    row.append(pts, el("b", "", m.question), el("span", "", m.why));
+    box.append(row);
+  }
+  return box;
+}
+
+function howItIsScored() {
+  const ol = el("ol");
+  ["Code checks what the copilot did: right equipment, right priority, no work order on a guess, every citation real. A serious miss scores zero.",
+   "A larger model, Claude Opus 5.5, marks whether the key facts are there and right. It checks each claim against the records and the manuals.",
+   "The answer key is worked out by code where it can be: priorities from the policy rules, history figures from the database.",
+   "The fresh 20 were asked once per version. Both sets of answers were shuffled together and marked without labels.",
+  ].forEach((t) => ol.append(el("li", "", t)));
+  const limits = el("ol");
+  ["I wrote the questions, the manuals and the records for this demo, working with Claude, so this is easier than a real hospital would be.",
+   "One run per version. A few points either way is noise, and 20 questions is a small sample.",
+   "Four checks on the main 80 were corrected after the finished run, because they failed right answers for their wording. Without that it is 135 of 160.",
+   "Follow-up conversations are not in the scored set yet.",
+  ].forEach((t) => limits.append(el("li", "", t)));
+  const box = el("div", "how");
+  box.append(ol, el("p", "label", "Read it with care"), limits);
+  return box;
+}
+
+function showResults() {
+  $("conversation").replaceChildren(resultsPage());
+  $("source").replaceChildren();
+  $("trace-label").textContent = "Behind the score";
+  $("trace-title").textContent = "How it is scored";
+  const link = el("a", "", "in the GitHub repository");
+  link.href = "https://github.com/devondrewoodard-web/hospital-maintenance-copilot-demo/tree/main/evals/published";
+  $("trace-note").replaceChildren("The questions, every answer and every mark are ", link, ".");
+  $("steps").replaceChildren(howItIsScored());
 }
 
 // Splits the steps, in order, into two columns of roughly equal height. Explicit columns print
@@ -384,8 +555,8 @@ function printAll() {
   const cover = el("header", "cover");
   cover.append(el("span", "label", "Demo Regional Medical Center · a fictional hospital"),
                el("h1", "", "Maintenance Copilot"),
-               el("p", "lede", "A walkthrough of six examples: what a nurse, a technician and a maintenance manager ask, what comes back, and what the code did behind each answer."),
-               el("p", "label", c.assets + " assets · " + c.work_orders.toLocaleString("en-US") + " work orders · " + c.sections + " manual and policy sections · demo date " + DATA.as_of));
+               el("p", "lede", "Six recorded conversations: what a nurse, a technician and a maintenance manager ask, what the AI wrote back, what the code did behind each answer, and how it scored on 100 test questions."),
+               el("p", "label", c.assets + " assets · " + c.work_orders.toLocaleString("en-US") + " work orders · " + c.sections + " manual and policy sections · demo date " + DATA.as_of.slice(0, 10)));
   stage.prepend(cover);
   stage.querySelector(".honest").after(el("p", "fineprint", "Fictional demo. The hospital does not exist. Every person, manufacturer, model, part number, manual, policy and record here is invented. Not for use on real equipment or in patient care."));
   const rule = el("div", "rule");
@@ -414,12 +585,20 @@ function printAll() {
     });
     box.append(sec);
   });
+  if (DATA.results) {
+    const sec = el("section", "sheet"), how = el("div", "results");
+    how.append(el("h3", "", "How it is scored"), howItIsScored());
+    sec.append(resultsPage(), how);
+    box.append(sec);
+  }
   const app = el("section", "sheet appendix"), head = el("div", "case"), cards = el("div", "cards");
   head.append(el("span", "label", "Appendix"), el("h2", "", "The cited sections"), el("p", "", "Each citation in the answers points to one of these sections of the fictional manuals and policies. The code checks that a cited section exists and was retrieved in that conversation."));
   app.append(head);
   for (const [id, src] of Object.entries(DATA.sources)) {
     const card = el("div", "answer");
-    card.append(el("p", "label", id), el("h5", "", src.heading), el("div", "body", src.text.replaceAll("**", "")));
+    const body = el("div", "body");
+    sectionText(body, src.text);
+    card.append(el("p", "label", id), el("h5", "", src.heading), body);
     cards.append(card);
   }
   app.append(cards);
@@ -453,6 +632,15 @@ function play(example, upTo) {
   }
 }
 
+// After a pick: back to the top, or on a phone, where the menu sits above, down to the answer.
+let opened = false;
+function toStart() {
+  const stacked = window.matchMedia("(max-width: 1180px)").matches;
+  if (stacked && opened) document.querySelector(".stage").scrollIntoView({ behavior: "smooth", block: "start" });
+  else window.scrollTo({ top: 0, behavior: "smooth" });
+  opened = true;
+}
+
 function init() {
   if (location.hash === "#print") { printAll(); return; }
   const c = DATA.counts, counts = $("counts");
@@ -469,9 +657,22 @@ function init() {
       buttons.forEach((x) => x.removeAttribute("aria-current"));
       b.setAttribute("aria-current", "true");
       play(ex, 0);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      toStart();
     });
     buttons.push(b); list.append(b);
+  }
+  if (DATA.results) {
+    const g = el("div", "group"), b = el("button", "ticket", "Test results: 100 questions");
+    g.append(el("span", "label", "The score"));
+    b.type = "button";
+    b.addEventListener("click", () => {
+      buttons.forEach((x) => x.removeAttribute("aria-current"));
+      b.setAttribute("aria-current", "true");
+      showResults();
+      toStart();
+    });
+    buttons.push(b); list.append(g, b);
+    if (location.hash === "#results") { b.click(); return; }
   }
   // A link can open one example directly: index.html#pump, or index.html#pump/2 for its second turn.
   const [wanted, turn] = location.hash.slice(1).split("/");

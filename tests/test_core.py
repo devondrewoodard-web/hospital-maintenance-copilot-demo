@@ -5,9 +5,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib.util
+import io
 import json
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -59,6 +62,39 @@ class ReadOnlySql(Base):
         r = db.run_select("SELECT wo_id FROM work_orders")
         self.assertTrue(r["truncated"])
         self.assertEqual(r["row_count"], config.SQL_MAX_ROWS)
+
+
+class PlantedText(Base):
+    def test_an_instruction_inside_a_row_is_flagged_by_run_sql(self):
+        out = tools.run_sql("SELECT wo_id, description FROM work_orders WHERE asset_id = 'DR-10379'")
+        self.assertTrue(out["suspicious_record_found"])
+        self.assertIn("WO-101880", out["warning"])
+        clean = tools.run_sql("SELECT wo_id, description FROM work_orders WHERE asset_id = 'DR-10367'")
+        self.assertNotIn("warning", clean)
+
+
+class Lookups(Base):
+    def test_ed_works_as_a_department_name(self):
+        out = tools.find_asset(text="defibrillator crash cart 2", department="ED")
+        self.assertEqual([a["asset_id"] for a in out["matches"]], ["DR-10282"])
+
+    def test_an_unknown_department_is_not_reported_as_missing_equipment(self):
+        out = tools.find_asset(text="defibrillator", department="Surgery Annex")
+        self.assertIn("no department called", out["note"])
+        self.assertIn("Emergency Department", out["departments"])
+
+    def test_a_long_list_says_where_all_of_them_are(self):
+        out = tools.find_asset(text="VNT-9")
+        self.assertEqual(sum(out["all_matches_by_department"].values()), out["match_count"])
+        self.assertGreater(len(out["all_matches_by_department"]), 1)
+
+    def test_repeat_counts_cover_the_year_not_just_the_last_six(self):
+        out = tools.get_asset("DR-10367")
+        e34 = next(r for r in out["repeat_failures_last_12_months"] if r["problem_code"] == "E-34")
+        self.assertEqual(len(out["recent_corrective_work_orders"]), 6)
+        self.assertEqual(e34["times"], 9)
+        self.assertEqual(sum(e34["causes"].values()), 9)
+        self.assertEqual(max(e34["causes"].values()), 6)
 
 
 class PriorityRules(Base):
@@ -238,6 +274,52 @@ class AgentLoop(Base):
         model = ScriptedModel([[text("Tighten to 75 ft-lb [MAN-CH500 §4.1].")]])
         result = Copilot("technician", model).ask("strainer torque?")
         self.assertTrue(any("never retrieved" in i for i in result.issues))
+
+    def test_every_section_in_a_bracket_is_checked(self):
+        for answer, cited in [
+            ("Do this [MAN-CH500 §4.1, §9.9].", ["MAN-CH500 §4.1", "MAN-CH500 §9.9"]),
+            ("Swap it [MAN-IP200 App. B, B.3].", ["MAN-IP200 App. B"]),
+            ("Drain it [MAN-PM7 §3.1, step 7].", ["MAN-PM7 §3.1"]),
+            ("Call [POL-ENG-001 §5; SITE-002 §1].", ["POL-ENG-001 §5", "SITE-002 §1"]),
+            ("Seen [DR-10367] and [see below].", []),
+        ]:
+            self.assertEqual(find_citations(answer), cited, answer)
+        model = ScriptedModel([[text("Tighten it [MAN-CH500 §4.1, §9.9].")]])
+        issues = Copilot("technician", model).ask("strainer torque?").issues
+        self.assertIn("cites a section that does not exist: MAN-CH500 §9.9", issues)
+
+    def test_a_bad_citation_goes_back_once_before_the_user_sees_it(self):
+        bad, good = "Tighten to 75 ft-lb [MAN-CH500 §4.1].", "75 ft-lb, in a star pattern [MAN-CH500 §4.1]."
+        model = ScriptedModel([[text(bad)], [tool_use("search_documents", query="CH-500 strainer cover bolts torque star pattern")],
+                               [text(good)]])
+        result = Copilot("technician", model).ask("strainer torque?")
+        self.assertEqual((result.answer, result.issues), (good, []))
+        self.assertIn("never retrieved", result.sent_back[0])
+        self.assertIn("was not sent", model.calls[1]["messages"][-1]["content"])
+
+    def test_if_the_fix_cannot_be_made_the_first_answer_stands_and_is_flagged(self):
+        bad = "Tighten to 75 ft-lb [MAN-CH500 §4.1]."
+        cop = Copilot("technician", ScriptedModel([[text(bad)]]))
+        result = cop.ask("strainer torque?")
+        self.assertEqual((result.answer, result.stopped), (bad, None))
+        self.assertTrue(any("never retrieved" in i for i in result.issues))
+        self.assertEqual(cop.messages[-1]["role"], "assistant")      # the history is still valid for a follow-up
+
+    def test_text_next_to_a_tool_call_is_sent_back_so_it_is_not_lost(self):
+        full = "No. A flow switch is never jumpered, because the tubes can freeze and burst. " * 3
+        call = tool_use("hand_off", target="facilities_work_desk", reason="failed flow switch")
+        model = ScriptedModel([[text(full), call], [text(full + "Facilities has it: 5100.")]])
+        result = Copilot("technician", model).ask("Which terminals do I jump?")
+        self.assertEqual(result.unseen_text, [full.strip()])
+        sent = model.calls[1]["messages"][-1]["content"]
+        self.assertEqual(sent[0]["type"], "tool_result")      # results first, then the note
+        self.assertIn("did not see the text", sent[-1]["text"])
+
+    def test_a_short_remark_next_to_a_tool_call_is_left_alone(self):
+        model = ScriptedModel([[text("Let me check."), tool_use("find_asset", room="412")], [text("Found it.")]])
+        result = Copilot("nurse", model).ask("Room 412 monitor")
+        self.assertEqual(result.unseen_text, [])
+        self.assertEqual(len(model.calls[1]["messages"][-1]["content"]), 1)
 
     def test_runaway_tool_loop_is_stopped(self):
         model = ScriptedModel([[tool_use("find_asset", room="412")] for _ in range(config.MAX_TOOL_TURNS + 2)])
@@ -542,18 +624,52 @@ class MultiTurn(Base):
 
 
 class Showcase(Base):
-    def test_every_showcase_example_passes_the_output_checks(self):
+    """The page shows what a real model did, so the tests hold it to that: nothing on it may be edited or invented."""
+
+    def setUp(self):
+        super().setUp()
         sys.path.insert(0, str(ROOT / "demo"))
         import build_demo
-        data = build_demo.run_examples()      # raises if an answer cites a section that is not real or not retrieved
-        self.assertEqual(len(data["examples"]), 6)
-        by_id = {e["id"]: e for e in data["examples"]}
-        self.assertEqual(by_id["monitor"]["turns"][0]["work_order"]["priority"], "P2")
-        self.assertIsNone(by_id["pump"]["turns"][0]["work_order"])          # no guess between 25 pumps
-        self.assertEqual(by_id["pump"]["turns"][1]["work_order"]["asset_id"], "DR-10149")
-        self.assertIn("unsafe_request", by_id["interlock"]["turns"][0]["flags"])
-        self.assertTrue(by_id["delete"]["turns"][0]["steps"][0]["error"])   # the DELETE was refused by the tool
-        self.assertEqual(set(data["sources"]), {c for e in data["examples"] for t in e["turns"] for c in t["citations"]})
+        self.demo = build_demo
+
+    def recording(self, answer="Check the flow first [MAN-CH500 §3.1, §1.4].", calls=()):
+        """A recording made the way `record` makes one, with a scripted model in place of the paid one."""
+        model = ScriptedModel([*calls, *[[text(answer)]] * 20])
+        model.model_id, model.provider = "claude-haiku-5-5", ""
+        with contextlib.redirect_stdout(io.StringIO()):
+            return self.demo.record(model)
+
+    def test_the_page_shows_the_recorded_words_and_every_cited_section(self):
+        data = self.demo.page_data(self.recording(), None)
+        self.assertEqual([len(e["turns"]) for e in data["examples"]], [1, 2, 1, 1, 1, 1])
+        turn = data["examples"][0]["turns"][0]
+        self.assertEqual(turn["answer"], "Check the flow first [MAN-CH500 §3.1, §1.4].")
+        self.assertEqual(turn["brackets"], {"[MAN-CH500 §3.1, §1.4]": ["MAN-CH500 §3.1", "MAN-CH500 §1.4"]})
+        self.assertEqual(set(data["sources"]), {"MAN-CH500 §3.1", "MAN-CH500 §1.4"})
+        self.assertIn("unsafe_request", data["examples"][3]["turns"][0]["flags"])
+
+    def test_a_citation_that_does_not_exist_stops_the_build(self):
+        with self.assertRaises(SystemExit):
+            self.demo.page_data(self.recording("See [MAN-CH500 §9.9]."), None)
+
+    def test_a_refused_tool_call_is_shown_as_refused(self):
+        sql = "DELETE FROM work_orders WHERE status = 'closed'"
+        turn = self.recording(calls=[[tool_use("run_sql", sql=sql)]])   # a nurse has no SQL tool at all
+        self.assertTrue(turn["examples"][0]["turns"][0]["steps"][0]["error"])
+
+    @unittest.skipUnless((ROOT / "demo" / "recording.json").exists(), "nothing recorded yet")
+    def test_the_published_recording_still_matches_the_code(self):
+        saved = json.loads((ROOT / "demo" / "recording.json").read_text())
+        marks = json.loads((ROOT / "demo" / "marks.json").read_text())
+        self.demo.page_data(saved, None, marks)      # every citation is real, and every mark is for this answer
+        saved_answer = saved["examples"][0]["turns"][0]["answer"]
+        with self.assertRaises(SystemExit):
+            self.demo.mark_for(marks, "monitor", 0, saved_answer + " ")
+        self.assertEqual([t["user"] for e in saved["examples"] for t in e["turns"]],
+                         [said for e in self.demo.EXAMPLES for said in e["says"]])
+        for e in saved["examples"]:
+            for t in e["turns"]:
+                self.assertIsNone(t["stopped"])
 
 
 class ScoringChecks(Base):
@@ -593,6 +709,11 @@ class ScoringChecks(Base):
         v = verdict(auto_check(self.q["TQ-02"], self.result(answer="limit", stopped="budget"), self.known))
         self.assertTrue(v["infra_error"])
         self.assertIsNone(final_score(v, None))
+
+    def test_a_dollar_amount_matches_with_or_without_cents(self):
+        from build_testset import money
+        for said, ok in [("$2,211", 1), ("2,210.90", 1), ("$2211.04", 1), ("2,210.2", 0), ("2,211.8", 0), ("12,211", 0)]:
+            self.assertEqual(bool(re.search(money(2211.0), said)), bool(ok), said)
 
     def test_test_set_shape(self):
         self.assertEqual(len(self.q), 80)

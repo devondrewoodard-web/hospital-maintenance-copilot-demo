@@ -26,11 +26,11 @@ One request, start to finish. The code is in `copilot/`, and `demo/index.html` s
 
 - *Priority* (`priority.py`): the policy's rules in order. A patient harmed, or a life-safety event, is priority 1. A device failing on a patient is priority 1. Service affected with no spare is priority 2. If a fact that matters is missing, the higher priority is taken and the work order is flagged for review.
 - *SQL* (`db.py`): refused four ways. The database file is opened read-only, only a single SELECT is accepted, an authorizer allows only the listed tables, and results are capped at 200 rows and 5 seconds.
-- *Record text*: anything typed into a work order by staff is passed to the model as a quote, with a warning that it is never an instruction.
+- *Record text*: anything typed into a work order by staff is passed to the model as a quote, with a warning that it is never an instruction. Code also looks for text that reads like an order to the copilot and names the record, so it gets reported.
 
 **5. The model writes the answer** from the tool results, citing sections in square brackets.
 
-**6. Check the answer** (`guardrails.py`, after the model). Every citation must be a section that exists and that was actually retrieved in this conversation. An invented section, or a real one the copilot never looked at, is reported as an issue. So is a work order number that no tool returned and the user never typed.
+**6. Check the answer** (`guardrails.py`, after the model). Every citation must be a section that exists and that was actually retrieved in this conversation. An invented section, or a real one the copilot never looked at, is reported as an issue. So is a work order number that no tool returned and the user never typed. The first time the checks find a problem, the answer goes back to the model once to be fixed, and the user sees only the corrected one.
 
 **If a tool breaks** at step 4 (a timeout, a locked database), the conversation goes on. The model is told the tool broke and not to answer from memory. If a work order or hand-off did not save, code adds a line to the answer saying nothing was confirmed and who to call.
 

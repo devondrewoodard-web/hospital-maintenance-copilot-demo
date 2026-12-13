@@ -57,7 +57,9 @@ class Budget:
     def record(self, model_key: str, input_tokens: int, output_tokens: int, label: str = "",
                provider: str = "") -> float:
         """Writes one call to the ledger. Cached input tokens are passed in as input tokens
-        and priced at the full input rate, so the ledger never under-counts."""
+        and priced at the full input rate. That is well above the real price of reading from the cache and a
+        little below the real price of writing to it (1.25 times), so a conversation of several calls is
+        over-counted, not under-counted."""
         cost = price(model_key, input_tokens, output_tokens)
         self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.ledger_path, "a") as f:

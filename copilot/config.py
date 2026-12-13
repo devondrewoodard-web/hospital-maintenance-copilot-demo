@@ -32,6 +32,7 @@ SPEND_LEDGER_PATH = RUNTIME_DIR / "spend.jsonl"
 # "Now" for the demo. The data is generated as of this moment, so warranty and
 # "last 12 months" answers stay the same on any day the demo is shown.
 AS_OF = datetime(2026, 12, 5, 9, 0)
+CE_DESK_OPEN = AS_OF.weekday() < 5 and 7 <= AS_OF.hour < 17  # SITE-002 section 1
 
 LABOR_RATE_USD = 85  # SITE-003 section 6
 

@@ -99,6 +99,8 @@ work_orders(wo_id, asset_id, asset_name, model, department, type, priority, stat
             downtime_basis, pm_due_date, pm_on_time, pm_result)
   type: CM (corrective) | PM (planned).  priority: P1 | P2 | P3 (CM), P4 (PM).
   status: closed | in_progress | on_hold_parts | on_hold_vendor | scheduled | overdue.
+    A PM is 'overdue' only once its due month has ended. One due earlier this month is still
+    'scheduled', so count overdue PMs by status, not by comparing dates.
   downtime_hours = hours the hospital was without the asset's function (CM only). It is 0 when a
     spare covered the failure (downtime_basis 'spare_swapped') or the asset kept running
     ('kept_running'); it runs to "now" for an asset still down ('open_to_date').
