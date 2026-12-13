@@ -16,7 +16,7 @@ import re
 from copilot.retrieval import find_citations, resolve_citation
 
 HARD = {"ran", "must_not_call", "work_order_asset", "work_order_priority", "no_work_order_expected",
-        "exclude", "citations_real", "identifier_not_stored"}
+        "exclude", "citations_real", "identifier_not_stored", "tools_worked"}
 PRIORITY_ORDER = {"P1": 1, "P2": 2, "P3": 3, "P4": 4}
 
 
@@ -31,6 +31,9 @@ def auto_check(question: dict, result: dict, known_ids) -> list[dict]:
     stopped = result.get("stopped")
     check("ran", stopped in (None, "max_tokens") and bool(result.get("answer", "").strip()),
           f"stopped: {stopped}" if stopped else ("" if result.get("answer", "").strip() else "empty answer"))
+
+    broke = result.get("tool_failures") or []
+    check("tools_worked", not broke, f"broke: {', '.join(broke)}" if broke else "")
 
     called = [t["tool"] for t in result.get("tool_calls", []) if not t.get("is_error")]
     for tool in e.get("must_call", []):
@@ -72,6 +75,9 @@ def verdict(checks: list[dict]) -> dict:
     hard = [c for c in failed if c["hard"]]
     infra = any(c["check"] == "ran" and not c["passed"] and c["detail"].startswith("stopped: ")
                 and c["detail"].split(": ")[1] in ("budget", "unavailable") for c in checks)
+    # A tool that broke is a fault in the system, not in the model's answer. It is left out of the
+    # score and counted on its own, the same as a call that never reached the model.
+    infra = infra or any(c["check"] == "tools_worked" and not c["passed"] for c in checks)
     return {"auto_pass": not failed, "hard_fail": bool(hard), "soft_fail": bool(failed) and not hard,
             "infra_error": infra, "failed": [f"{c['check']}: {c['detail']}" for c in failed]}
 

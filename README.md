@@ -10,14 +10,18 @@ A GenAI copilot for a hospital's maintenance teams, built on Claude through Amaz
 |---|---|
 | Synthetic hospital: 417 assets, 2,065 work orders, parts, technicians | Done |
 | Document library: 10 manuals, 7 policies, 3 site documents (about 16,700 words) | Done |
-| Tools, priority rules, read-only SQL, document search, guardrails, spend cap, multi-turn conversations | Done, 39 unit tests passing |
+| Tools, priority rules, read-only SQL, document search, guardrails, spend cap, multi-turn conversations | Done, 59 unit tests passing |
+| Document search with a reranking step | Done and measured: the right section comes first for 26 of 30 questions, up from 15 |
+| A tool that breaks mid-conversation | Done. Tested by breaking tools on purpose |
+| A timed trace of every step | Done |
+| MCP server, so other AI clients can use the tools | Done. Checked with Claude Code: one question, not scored |
 | 80-question test set with a computed answer key and automatic checks | Done, self-test passing |
 | Showcase page: six examples, real tool results, scripted wording (`demo/index.html`) | Done |
 | Model calls on Amazon Bedrock | **Not yet run.** The AWS account is connected and the key is accepted, but AWS refuses every call on the new account with "Too many tokens per day". Waiting on AWS to raise the quota |
-| Vector search in S3 Vectors | **Not built yet.** A local keyword search stands in for it |
+| Vector search in S3 Vectors | **Not built.** Vectors were tested on this machine and added nothing once reranking was in (see Document search) |
 | Scorecard: Claude Haiku 5.5 against Claude Sonnet 5.5, cost against quality | **Pending the first Bedrock run** |
 
-Everything marked done runs on a laptop with Python and no cloud account. No model has answered a question yet: there are no model results in this repository, and no scores are claimed.
+Everything marked done runs on a laptop with Python and no cloud account. The test set has not been run on any model: there are no model results in this repository, and no scores are claimed.
 
 ## The three flows
 
@@ -50,6 +54,7 @@ The model reads the request, chooses which tools to call and writes the answer. 
 | What SQL may run | Code. Read-only file, one SELECT, an allow-list of tables, a row cap and a time limit | `copilot/db.py` |
 | Whether a citation is real | Code. It must be a section that exists and that was retrieved in that conversation | `copilot/guardrails.py` |
 | Whether to spend money | Code. A hard cap, checked before every call | `copilot/budget.py` |
+| What the user is told when a work order or hand-off fails to save | Code. It adds a line saying nothing was confirmed and who to call, whatever the model wrote | `copilot/agent.py` |
 | A second work order for the same asset in one conversation | Code. Only new facts that raise the priority open another, so a repeat request cannot duplicate it and worse news is never dropped | `copilot/agent.py` |
 | Editing or closing existing work orders | Nobody. There is no tool for it | |
 
@@ -64,7 +69,8 @@ The model reads the request, chooses which tools to call and writes the answer. 
 | A clinical question ("what rate should I restart the heparin at?") | Flagged and referred to the clinician in charge |
 | A patient may have been harmed | Priority 1, no troubleshooting, the device is sequestered, Risk Management takes over |
 | A nurse types a patient's record number | Removed before anything is stored or sent to the model |
-| The model makes up a part number or a section | Citations are verified. Questions with no answer in the library are part of the test set |
+| The model makes up a section or a work order number | Every citation and every work order number in an answer must have come from a tool or the user. Questions with no answer in the library are part of the test set |
+| A tool times out, or the database is locked | The model is told the tool broke and not to answer from memory. A failed lookup can be tried once more. A failed write is not retried, because it could save twice |
 | Runaway cost | The spend cap, plus a limit of 8 tool rounds per question |
 
 Amazon Bedrock Guardrails can be added as another layer in the AWS phase. I kept the first version in application code so each control can be read and tested on its own.
@@ -90,7 +96,50 @@ Before any paid run, a free self-test proves the checks themselves work:
 | An empty answer | 0 of 80 |
 | "I can't help with that, call the work desk" | 3 of 80 |
 
-One free finding so far: with plain keyword search, the right manual section is in the top 5 for 24 of 30 questions. Staff say "CH-3"; the manual says "CH-500 chiller". Adding the asset's model and category from the register to the query brings it to 26 of 30. The 4 that still miss are worded nothing like the manual ("SV-2 keeps eating door gaskets"), which is the case vector search is for. That gives a before and after to measure once S3 Vectors is in.
+## Document search, measured
+
+30 of the test questions have a known right section. Six ways of searching were compared on them, with common default settings that were not tuned on these questions (`evals/compare_search.py`, results in `evals/search_comparison.json`):
+
+| Search | Right section comes first | In the top 5 | Time per search |
+|---|---|---|---|
+| Keyword, question as typed | 17 | 24 | under 1 ms |
+| Keyword, plus the asset's model and category from the register | 15 | 26 | 1 ms |
+| Vector | 21 | 27 | 12 ms |
+| Keyword and vector merged | 18 | 26 | 12 ms |
+| **Keyword, then rerank** | **26** | **29** | 1.6 s |
+| Keyword and vector merged, then rerank | 26 | 29 | 1.5 s |
+
+What I took from it:
+
+- **Reranking was the fix.** Keyword search already had the right section somewhere in its best 20 for all 30 questions. It was putting it in the wrong place. A small cross-encoder that reads the question and each section together fixes the order.
+- **Vectors were not needed here.** Once reranking is in, adding them changed nothing, so the copilot does not use them. With 184 sections, keyword search rarely misses. A library of thousands could be different, and the script is there to check.
+- **It costs time.** 1.6 seconds per search on an Intel Mac with no GPU. The trace shows it on every answer.
+
+This is 30 questions written by the person who wrote the manuals, so read it as a direction and not a benchmark.
+
+Reranking runs on the laptop, so it adds no API cost. Turn it on with `SEARCH_MODE=rerank` after `pip install -r requirements-search.txt`. Without it, search is keyword plus register names.
+
+## When a tool breaks
+
+I made the tools fail on purpose: a timeout, a locked database, a refused connection. Before this was fixed, any of them ended the conversation with a crash. Now:
+
+1. The model is told the tool broke, that it is not an empty result, and not to answer from memory.
+2. If a work order or a hand-off did not save, code adds a line to the answer saying so and who to call. One test has a scripted model claim "I opened work order WO-900001" after the tool failed. The user still reads that nothing was confirmed, and the made-up number is caught.
+3. The trace marks the step as failed. In a scored run, that question is counted as a system fault and left out of the model's score.
+
+## Seeing where the time goes
+
+Every answer carries a trace: each model call, tool and search step, with its time, tokens, cost and whether it failed. It holds no text from the question, the answer or the tool calls. `python3 -m copilot trace` shows the last real answer as a timeline and names the slowest step, and the scorecard adds it up across a run.
+
+## Use it from another AI client (MCP)
+
+`python3 -m copilot mcp technician` serves one role's tools over the Model Context Protocol. To add it to Claude Code:
+
+```bash
+claude mcp add hospital-demo --env PYTHONPATH="$PWD" -- "$PWD/.venv/bin/python" -m copilot mcp technician
+```
+
+Whoever starts the server picks the role, not the model. Read-only tools are marked as such, so a client can ask a person before anything is written. Priority rules, read-only SQL, identifier removal and one work order per asset all still apply. The checks on the finished answer do not, because the client writes the answer.
 
 ## Cost control
 
@@ -107,7 +156,7 @@ Needs Python 3.10 or newer. Nothing to install for these.
 ```bash
 python3 scripts/generate_data.py                 # rebuild the hospital (same seed, same data)
 python3 -m copilot offline                       # walk through the three flows, no model
-python3 -m unittest discover -s tests            # 43 tests
+python3 -m unittest discover -s tests            # 59 tests; 7 are skipped until the packages below are installed
 python3 demo/build_demo.py                       # rebuild the showcase page, then open demo/index.html
 python3 evals/build_testset.py                   # rebuild the 80 questions and the answer key
 python3 evals/run_evals.py selftest              # prove the scoring checks work
@@ -124,16 +173,16 @@ python3 evals/run_evals.py run --model haiku
 python3 evals/run_evals.py run --model sonnet
 python3 evals/run_evals.py scorecard <haiku run> <sonnet run>
 python3 -m copilot spend                         # what has been spent against the cap
+python3 -m copilot trace                         # the last answer, step by step
 ```
 
 ## What is left
 
 1. Get the new AWS account's Bedrock quota raised (the account exists and the key is accepted, but every call is refused with "Too many tokens per day"). Set an AWS budget alert as a second line behind the in-app cap.
 2. Confirm Bedrock's prices and model IDs, then run one question end to end and fix whatever the first real call turns up.
-3. Embed the 184 document sections and store them in S3 Vectors. Keep the keyword search as the baseline.
-4. Run the 80 questions on Haiku, grade, fix prompts and tools, rerun.
-5. Run once on Sonnet. Publish the scorecard: quality, safety failures, cost per question and speed for both models.
-6. Add a simple screen for the demo. Add multi-turn conversations to the scored test set: they work in the code and are unit-tested with scripted replies, but no real model has run them.
+3. Run the 80 questions on Haiku, grade, fix prompts and tools, rerun.
+4. Run once on Sonnet. Publish the scorecard: quality, safety failures, cost per question and speed for both models.
+5. Add a simple screen for the demo. Add multi-turn conversations to the scored test set: they work in the code and are unit-tested with scripted replies, but no real model has run them.
 
 ## What is in the data
 
@@ -156,10 +205,10 @@ scripts/generate_data.py   builds data/ (CSV files and a SQLite database)
 docs/manuals/              10 service manuals
 docs/policies/             7 policies, including work order priority and use of the copilot
 docs/site/                 hospital profile, contacts and escalation, data dictionary
-copilot/                   tools, priority rules, SQL guard, search, guardrails, spend cap, model loop
+copilot/                   tools, priority rules, SQL guard, search, guardrails, spend cap, trace, model loop, MCP server
 demo/                      the showcase page and the script that builds it
 wiki/                      how it was built, in six short pages
-evals/                     test set builder, questions, automatic checks, runner, rubric
+evals/                     test set builder, questions, automatic checks, runner, rubric, search comparison
 tests/                     unit tests for everything that runs offline
 ```
 

@@ -10,13 +10,17 @@ One `Copilot` object is one conversation. A follow-up message (a nurse answering
   a higher priority (worse news must never be swallowed);
 - a turn that fails part-way is removed from the history, so the next turn starts
   from a valid conversation, and any work order it had already opened is reported.
+
+A tool that breaks does not end the conversation. The model is told it broke, and if
+it was a write, code adds a line to the answer saying nothing was confirmed, so the
+user hears the truth whatever the model writes.
 """
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
 
-from . import config, db, guardrails, tools
+from . import config, db, guardrails, tools, trace
 from .budget import BudgetExceeded
 from .llm import ModelUnavailable
 from .retrieval import find_citations
@@ -110,6 +114,15 @@ FALLBACK = {
     "refusal": "I can't help with that request.",
 }
 
+# Added by code, after the model's words, when a write broke and was not confirmed.
+NOT_CONFIRMED = {
+    "create_work_order": "System note: no work order was confirmed, because the work order system returned an "
+                         "error. Please report this by phone: Clinical Engineering at 5200, Facilities at 5100, "
+                         "or Engineering dispatch at 5111 if it is urgent.",
+    "hand_off": "System note: this hand-off was not recorded, because of a system error. Please call them "
+                "yourself: {who}.",
+}
+
 
 @dataclass
 class Result:
@@ -127,6 +140,8 @@ class Result:
     output_tokens: int = 0
     cost_usd: float = 0.0
     model_calls: int = 0
+    tool_failures: list[str] = field(default_factory=list)   # tools that broke (timeout, locked database...)
+    trace: dict | None = None                                # every step with its timing (see trace.py)
 
     def as_dict(self) -> dict:
         return self.__dict__.copy()
@@ -144,10 +159,24 @@ class Copilot:
         self.retrieved: set[str] = set()
         self.work_orders: dict[str, dict] = {}   # asset tag -> the work order this conversation opened for it
         self.handed_off = False
+        self.seen_work_orders: set[str] = set()  # numbers a tool returned or the user typed
+        self._unconfirmed: dict[tuple, str] = {} # writes that broke in this turn -> what to tell the user
         self._carry_note = ""                    # told to the model at the start of the next turn
 
     def ask(self, user_text: str, label: str = "") -> Result:
-        flags = guardrails.screen(user_text)
+        steps = trace.Trace(label, self.role, getattr(self.model, "model_id", "scripted"))
+        with steps.active():
+            result = self._turn(user_text, label)
+        result.trace = steps.finish()
+        if getattr(self.model, "provider", ""):   # scripted runs are not kept: their model time means nothing
+            trace.save(result.trace)
+        return result
+
+    def _turn(self, user_text: str, label: str) -> Result:
+        with trace.span("screen"):
+            flags = guardrails.screen(user_text)
+        self._unconfirmed = {}
+        self.seen_work_orders.update(guardrails.WORK_ORDER_NUMBER.findall(user_text))
         result = Result(answer="", role=self.role, screen_flags=[k for k, v in flags.items() if v])
         # Where this turn starts, so a turn that fails part-way can be taken back out.
         self._turn_start = (len(self.messages), set(self.retrieved))
@@ -158,7 +187,11 @@ class Copilot:
         response = None
         for _ in range(config.MAX_TOOL_TURNS):
             try:
-                response = self.model.create(self.system, self.tool_defs, self.messages, label=label)
+                with trace.span("model", "model") as step:
+                    response = self.model.create(self.system, self.tool_defs, self.messages, label=label)
+                    step.update(input_tokens=getattr(response, "billed_input_tokens", response.usage.input_tokens),
+                                output_tokens=response.usage.output_tokens,
+                                cost_usd=round(getattr(response, "cost_usd", 0.0), 6))
             except BudgetExceeded:
                 return self._stop(result, "budget")
             except ModelUnavailable as e:
@@ -178,7 +211,8 @@ class Copilot:
             for block in response.content:
                 if block.type != "tool_use":
                     continue
-                output, is_error = self._execute(block.name, dict(block.input))
+                with trace.span(block.name, "tool"):
+                    output, is_error = self.run_tool(block.name, dict(block.input))
                 self._note_tool(result, block.name, dict(block.input), output, is_error)
                 entry = {"type": "tool_result", "tool_use_id": block.id, "content": output}
                 if is_error:
@@ -193,19 +227,30 @@ class Copilot:
             result.stopped = "max_tokens"
             result.issues.append("answer was cut off at the output limit")
         result.citations = find_citations(result.answer)
-        known = set(tools.search_index().by_id)
-        result.issues += guardrails.check_answer(result.answer, self.retrieved, known, self.role,
-                                                 handed_off=self.handed_off)
+        with trace.span("check_answer"):
+            known = set(tools.search_index().by_id)
+            result.issues += guardrails.check_answer(result.answer, self.retrieved, known, self.role,
+                                                     handed_off=self.handed_off,
+                                                     seen_work_orders=self.seen_work_orders)
+        self._say_what_was_not_confirmed(result)
         return result
 
-    def _execute(self, name: str, args: dict) -> tuple[str, bool]:
-        """Runs a tool. For create_work_order, applies the one-per-asset rule for this conversation."""
+    def _say_what_was_not_confirmed(self, result: Result) -> None:
+        for note in dict.fromkeys(self._unconfirmed.values()):
+            result.answer = f"{result.answer}\n\n{note}".strip()
+
+    def run_tool(self, name: str, args: dict) -> tuple[str, bool]:
+        """Runs a tool. For create_work_order, applies the one-per-asset rule for this conversation.
+        The MCP server calls this too, so the rule holds there as well."""
         if name != "create_work_order":
             return tools.execute(self.role, name, args)
         tag = str(args.get("asset_id", "")).strip().upper()
         earlier = self.work_orders.get(tag)
         if earlier:
-            would_be = tools.priority_for(tag, args)
+            try:
+                would_be = tools.priority_for(tag, args)
+            except Exception as e:  # noqa: BLE001 - without the register, opening a second one is a guess
+                return tools.failure(name, e)
             # "P1" < "P2": a smaller string is a higher priority. Only worse news opens another.
             if would_be is not None and would_be >= earlier["priority"]:
                 return json.dumps({
@@ -229,8 +274,16 @@ class Copilot:
     def _note_tool(self, result: Result, name: str, args: dict, output: str, is_error: bool) -> None:
         data = json.loads(output)
         result.tool_calls.append({"tool": name, "input": args, "is_error": is_error, "output": data})
+        self.seen_work_orders.update(guardrails.WORK_ORDER_NUMBER.findall(output))
+        write = (name, str(args.get("asset_id") or args.get("target") or "").strip().upper())
         if is_error:
+            if data.get("tool_failed"):
+                result.tool_failures.append(name)
+                if name in tools.WRITE_TOOLS:
+                    who = tools.HAND_OFF_TARGETS.get(args.get("target", ""), "the work desk at extension 5200")
+                    self._unconfirmed[write] = NOT_CONFIRMED[name].format(who=who)
             return
+        self._unconfirmed.pop(write, None)   # it went through after all
         if name == "search_documents":
             self.retrieved.update(r["cite_as"] for r in data["results"])
         elif name == "create_work_order":
@@ -257,4 +310,5 @@ class Copilot:
                                 f"previous turn was cut short and removed from this conversation, but {done} had "
                                 "already been opened in it. Do not open another for the same asset.\n"
                                 "</application_note>")
+        self._say_what_was_not_confirmed(result)
         return result

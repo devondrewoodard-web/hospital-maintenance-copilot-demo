@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "evals"))
 
 from checks import auto_check, final_score, verdict  # noqa: E402
 
-from copilot import config, tools  # noqa: E402
+from copilot import config, tools, trace  # noqa: E402
 from copilot.agent import Copilot  # noqa: E402
 from copilot.budget import Budget  # noqa: E402
 from copilot.llm import ScriptedModel, text, tool_use  # noqa: E402
@@ -136,6 +136,8 @@ def run(model_key: str, ids: list[str] | None, limit: int | None) -> int:
     from copilot.llm import make_model
 
     questions = [q for q in load_questions() if not ids or q["id"] in ids][:limit]
+    if config.SEARCH_MODE == "rerank":
+        tools.search_index().warm_up()      # fails here if the search model is missing, before money is spent
     budget = Budget()
     model = make_model(model_key, budget)   # fails here, before any folder is made, if the route has no key
     run_dir = RESULTS / f"{datetime.now():%Y%m%d-%H%M}-{model_key}-{model.provider}"
@@ -160,7 +162,9 @@ def run(model_key: str, ids: list[str] | None, limit: int | None) -> int:
                "output_tokens": sum(c["result"]["output_tokens"] for c in cases),
                "seconds": round(sum(c["result"]["seconds"] for c in cases), 1),
                "auto_pass": sum(c["verdict"]["auto_pass"] for c in cases),
-               "infra_errors": sum(c["verdict"]["infra_error"] for c in cases)}
+               "infra_errors": sum(c["verdict"]["infra_error"] for c in cases),
+               "search_mode": config.SEARCH_MODE,
+               "time_by_step": trace.summarize([c["result"]["trace"] for c in cases])}
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
     write_grading_sheet(run_dir, cases)
     print(json.dumps(summary, indent=2))
@@ -226,7 +230,13 @@ def scorecard(run_names: list[str]) -> int:
                               f"{sum(1 for _, s in fl if s == 2)}/{len(fl)} |")
         missed = [f"{c['id']} ({s})" for c, s in counted if s < 2]
         detail += ["", f"Not fully correct: {', '.join(missed) or 'none'}.",
-                   f"Infrastructure errors (excluded): {summary['infra_errors']}."]
+                   f"Infrastructure errors (excluded): {summary['infra_errors']}.",
+                   f"Document search: {summary.get('search_mode', 'keyword')}."]
+        if summary.get("time_by_step"):
+            detail += ["", "Where the time went:", "", "| Step | Runs | Median | Longest | Share of time |",
+                       "|---|---|---|---|---|"]
+            detail += [f"| {s['step']} | {s['runs']} | {s['median_ms']:,.0f} ms | {s['longest_ms']:,.0f} ms | "
+                       f"{100 * s['share_of_time']:.0f}% |" for s in summary["time_by_step"][:6]]
     out = RESULTS / "scorecard.md"
     out.write_text("\n".join(lines + detail) + "\n")
     print(out.read_text())

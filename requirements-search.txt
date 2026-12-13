@@ -1,0 +1,4 @@
+# Optional: the reranking search (SEARCH_MODE=rerank) and evals/compare_search.py.
+# Runs a small model on this machine with ONNX Runtime. No account, no API cost.
+# On an Intel Mac use Python 3.10 to 3.13: ONNX Runtime has no 3.14 build for it.
+fastembed>=0.9,<1

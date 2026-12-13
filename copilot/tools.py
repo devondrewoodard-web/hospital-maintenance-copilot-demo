@@ -6,20 +6,23 @@ data/eam.db. New work orders go to a separate file in runtime/.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 from datetime import timedelta
 
-from . import config, db, guardrails, priority
+from . import config, db, guardrails, priority, trace
+from .rerank import RerankedSearch
 from .retrieval import LocalSearch
 
+log = logging.getLogger("copilot.tools")
 _search: LocalSearch | None = None
 
 
 def search_index() -> LocalSearch:
     global _search
     if _search is None:
-        _search = LocalSearch()
+        _search = RerankedSearch() if config.SEARCH_MODE == "rerank" else LocalSearch()
     return _search
 
 
@@ -383,6 +386,30 @@ _FUNCS = {"find_asset": find_asset, "get_asset": get_asset, "check_parts": check
           "hand_off": hand_off}
 
 
+WRITE_TOOLS = {"create_work_order", "hand_off"}
+
+# What the model is told when a tool breaks. The technical detail goes to the log and the trace,
+# not to the model. A write is never retried: after a timeout nobody knows whether it was saved,
+# and a retry could save it twice.
+_WHEN_IT_BREAKS = {
+    "create_work_order": "No work order is confirmed. Tell the user plainly that it did not go through. Do not "
+                         "give a work order number and do not try again. Have them call the work desk.",
+    "hand_off": "The hand-off was not recorded and nobody has been told. Say so, do not try again, and give the "
+                "user the extension so they can call.",
+}
+_READ_BROKE = ("This is a system fault, not an empty result. You may try it once more. If it fails again, say the "
+               "records could not be reached and who to call. Do not answer from memory.")
+
+
+def failure(name: str, error: Exception) -> tuple[str, bool]:
+    """Turns an unexpected error (a timeout, a locked database, a lost connection) into an error
+    result, so one broken tool does not end the conversation and is never read as an answer."""
+    log.warning("%s failed: %s: %s", name, type(error).__name__, error)
+    trace.annotate(ok=False, error=type(error).__name__)
+    return json.dumps({"error": f"{name} failed and returned nothing.", "tool_failed": True,
+                       "what_to_do": _WHEN_IT_BREAKS.get(name, _READ_BROKE)}), True
+
+
 def tools_for(role: str) -> list[dict]:
     return [TOOL_DEFS[name] for name in ROLE_TOOLS[role]]
 
@@ -401,3 +428,5 @@ def execute(role: str, name: str, args: dict) -> tuple[str, bool]:
         return json.dumps({"error": str(e)}), True
     except TypeError as e:
         return json.dumps({"error": f"Bad arguments: {e}"}), True
+    except Exception as e:  # noqa: BLE001 - anything else is a broken tool, not a broken conversation
+        return failure(name, e)

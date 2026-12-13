@@ -1,3 +1,5 @@
 # The offline parts (data, tools, search, priority rules, tests) need only the Python standard library.
 # The model calls use the Anthropic SDK's Amazon Bedrock client (AnthropicBedrock).
 anthropic[bedrock]>=2.17
+# The MCP server (python3 -m copilot mcp nurse) uses the official MCP SDK.
+mcp>=2.3,<3

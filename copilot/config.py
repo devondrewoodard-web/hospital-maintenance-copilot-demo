@@ -41,6 +41,18 @@ LABOR_RATE_USD = 85  # SITE-003 section 6
 PROVIDERS = ("bedrock", "anthropic")
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "bedrock").strip().lower() or "bedrock"
 
+# How documents are searched. "keyword" needs nothing installed. "rerank" takes the keyword
+# search's best 20 sections and re-sorts them with a small model that runs on this machine
+# (pip install -r requirements-search.txt). It is free to run and nothing leaves the laptop.
+# evals/compare_search.py measures both.
+SEARCH_MODES = ("keyword", "rerank")
+SEARCH_MODE = os.environ.get("SEARCH_MODE", "keyword").strip().lower() or "keyword"
+if SEARCH_MODE not in SEARCH_MODES:
+    raise ValueError(f"SEARCH_MODE is '{SEARCH_MODE}'. Use one of: {', '.join(SEARCH_MODES)}.")
+RERANK_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"   # about 80 MB, Apache 2.0
+RERANK_CANDIDATES = 20
+SEARCH_MODEL_DIR = ROOT / "runtime" / "search-models"
+
 AWS_REGION = os.environ.get("AWS_REGION", "us-east-2")
 USE_PROMPT_CACHE = True  # switched off automatically if an endpoint rejects the field
 

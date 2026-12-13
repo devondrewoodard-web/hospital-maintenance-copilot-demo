@@ -19,6 +19,6 @@ A nurse, a technician and a maintenance manager each ask the copilot something d
 
 A language model reads the request, picks which tools to use and writes the answer. It does not get to decide anything that has to be right every time. Work order priority, what SQL may run, whether a citation is real and whether money may be spent are all decided by ordinary code that can be read and tested.
 
-As of 6 December 2026, everything except the model call itself is built and tested. No model has answered a question yet, because the new AWS account cannot make Bedrock calls until AWS raises its quota. [Page 6](06-where-it-stands.md) has the exact state.
+As of 12 December 2026, everything except the copilot's own model call is built and tested. The scored run has not happened yet, because the new AWS account cannot make Bedrock calls until AWS raises its quota. [Page 6](06-where-it-stands.md) has the exact state.
 
 To see it, open the [live showcase page](https://devondrewoodard-web.github.io/hospital-maintenance-copilot-demo/), or `demo/index.html` in a browser.

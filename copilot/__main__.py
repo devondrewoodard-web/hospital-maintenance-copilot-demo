@@ -2,6 +2,8 @@
 
     python3 -m copilot offline                      free walk-through of the three flows, no model
     python3 -m copilot spend                        what has been spent against the cap
+    python3 -m copilot trace [N]                    the last N real answers, step by step, with timings
+    python3 -m copilot mcp nurse                    serve a role's tools to Claude Code or another MCP client
     python3 -m copilot check [haiku|sonnet]         one tiny call: proves the key and model access (needs a key)
     python3 -m copilot ask nurse "monitor in room 412 says network disconnected"     (needs a key)
     python3 -m copilot chat nurse                   a conversation: type follow-ups, empty line to end (needs a key)
@@ -14,7 +16,7 @@ from __future__ import annotations
 import json
 import sys
 
-from . import config, priority, tools
+from . import config, priority, tools, trace
 from .budget import Budget
 
 
@@ -55,6 +57,13 @@ def main(argv: list[str]) -> int:
     if len(argv) >= 1 and argv[0] == "spend":
         print(json.dumps(Budget().summary(), indent=2))
         return 0
+    if len(argv) >= 1 and argv[0] == "trace":
+        kept = trace.last(int(argv[1]) if len(argv) > 1 and argv[1].isdigit() else 1)
+        print("\n\n".join(trace.render(t) for t in kept) or "No traces yet. They are kept when a real model answers.")
+        return 0
+    if len(argv) >= 2 and argv[0] == "mcp":
+        from .mcp_server import serve
+        return serve(argv[1])
     if len(argv) >= 1 and argv[0] == "check":
         from .llm import ModelUnavailable, make_model
         key = argv[1] if len(argv) > 1 else config.DEFAULT_MODEL
@@ -82,6 +91,11 @@ def main(argv: list[str]) -> int:
             print(f"\n[{result.model_calls} model calls, {result.input_tokens} in / {result.output_tokens} out, "
                   f"${result.cost_usd:.4f}; tools: {[t['tool'] for t in result.tool_calls]}; "
                   f"issues: {result.issues or 'none'}]")
+            if result.tool_failures:
+                print(f"[tools that broke: {', '.join(result.tool_failures)}]")
+            slowest = result.trace["slowest"]
+            print(f"[{result.trace['total_ms'] / 1000:.1f} s, slowest step {slowest['name']} at "
+                  f"{slowest['ms'] / 1000:.1f} s; `python3 -m copilot trace` shows every step]")
 
         try:
             model = make_model(model_key)

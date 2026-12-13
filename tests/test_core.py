@@ -4,10 +4,14 @@
 """
 from __future__ import annotations
 
+import asyncio
+import importlib.util
 import json
 import os
+import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -19,11 +23,12 @@ sys.path.insert(0, str(ROOT / "evals"))
 
 from checks import auto_check, final_score, verdict  # noqa: E402
 
-from copilot import config, db, guardrails, priority, tools  # noqa: E402
+from copilot import config, db, guardrails, priority, tools, trace  # noqa: E402
 from copilot.agent import Copilot  # noqa: E402
 from copilot.budget import Budget, BudgetExceeded  # noqa: E402
 from copilot.llm import (AnthropicModel, BedrockModel, ModelUnavailable, ScriptedModel,  # noqa: E402
                          make_model, text, tool_use)
+from copilot.rerank import RerankedSearch, RerankUnavailable  # noqa: E402
 from copilot.retrieval import find_citations, resolve_citation  # noqa: E402
 
 
@@ -34,6 +39,7 @@ class Base(unittest.TestCase):
         config.RUNTIME_DIR = Path(self.tmp.name)
         config.COPILOT_DB_PATH = Path(self.tmp.name) / "copilot.db"
         config.SPEND_LEDGER_PATH = Path(self.tmp.name) / "spend.jsonl"
+        config.SEARCH_MODE, tools._search = "keyword", None   # whatever .env says
 
 
 class ReadOnlySql(Base):
@@ -245,6 +251,182 @@ class AgentLoop(Base):
         self.assertNotIn("12345678", sent)
 
 
+class BrokenTools(Base):
+    """A tool breaks on purpose. The conversation goes on, and the user is never told it worked."""
+
+    WO = dict(asset_id="DR-10228", reported_by="RN, 4 Med-Surg", service_affected=True, spare_in_place=False,
+              description="Monitor says network disconnected")
+
+    def enter(self, context):
+        context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
+
+    def broken(self, name, error):
+        def boom(**_):
+            raise error
+        self.enter(mock.patch.dict(tools._FUNCS, {name: boom}))
+        self.enter(self.assertLogs("copilot.tools", "WARNING"))
+
+    def test_a_broken_lookup_does_not_end_the_conversation(self):
+        for error in (TimeoutError("timed out"), sqlite3.OperationalError("database is locked"),
+                      ConnectionRefusedError("refused")):
+            with self.subTest(type(error).__name__):
+                self.broken("find_asset", error)
+                model = ScriptedModel([[tool_use("find_asset", room="412")], [text("I can't reach the records.")],
+                                       [text("Still here.")]])
+                cop = Copilot("nurse", model)
+                result = cop.ask("The monitor in room 412 is frozen.")
+                self.assertEqual(result.tool_failures, ["find_asset"])
+                told = cop.messages[2]["content"][0]
+                self.assertTrue(told["is_error"])
+                self.assertIn("not an empty result", told["content"])
+                self.assertNotIn(str(error), told["content"])            # the detail is for the log, not the model
+                self.assertEqual(cop.ask("Hello?").answer, "Still here.")
+
+    def test_a_model_that_claims_success_is_corrected(self):
+        self.broken("create_work_order", TimeoutError("timed out"))
+        model = ScriptedModel([[tool_use("create_work_order", **self.WO)],
+                               [text("Done. I opened work order WO-900001 as a P2.")]])
+        result = Copilot("nurse", model).ask("The monitor in room 412 says network disconnected.")
+        self.assertIsNone(result.work_order)
+        self.assertIn("no work order was confirmed", result.answer)      # added by code
+        self.assertTrue(any("WO-900001" in i for i in result.issues))    # and the made-up number is caught
+
+    def test_a_hand_off_that_was_not_recorded_says_who_to_call(self):
+        self.broken("hand_off", sqlite3.OperationalError("database is locked"))
+        model = ScriptedModel([[tool_use("hand_off", target="risk_management", reason="possible harm")],
+                               [text("Risk Management is taking over.")]])
+        answer = Copilot("nurse", model).ask("The pump may have over-infused.").answer
+        self.assertIn("was not recorded", answer)
+        self.assertIn("5400", answer)
+
+    def test_no_correction_when_the_write_goes_through_after_all(self):
+        real, calls = tools.create_work_order, []
+
+        def flaky(**args):
+            calls.append(1)
+            if len(calls) == 1:
+                raise TimeoutError("timed out")
+            return real(**args)
+        self.enter(mock.patch.dict(tools._FUNCS, {"create_work_order": flaky}))
+        self.enter(self.assertLogs("copilot.tools", "WARNING"))
+        model = ScriptedModel([[tool_use("create_work_order", **self.WO)], [tool_use("create_work_order", **self.WO)],
+                               [text("It went through on the second try.")]])
+        result = Copilot("nurse", model).ask("The monitor in room 412 says network disconnected.")
+        self.assertIsNotNone(result.work_order)
+        self.assertNotIn("System note", result.answer)
+
+    def test_a_number_the_user_typed_is_not_called_made_up(self):
+        model = ScriptedModel([[text("I can't change WO-101880. The work desk can.")]])
+        self.assertEqual(Copilot("nurse", model).ask("Close WO-101880 for me").issues, [])
+
+    def test_a_broken_tool_is_not_scored_against_the_model(self):
+        q = {"question": "x", "expect": {"behavior": "answer"}}
+        v = verdict(auto_check(q, {"answer": "ok", "tool_calls": [], "tool_failures": ["run_sql"]}, set()))
+        self.assertTrue(v["infra_error"])
+        self.assertIsNone(final_score(v, 2))
+
+
+class Tracing(Base):
+    def test_every_step_is_recorded_with_no_text_from_the_conversation(self):
+        model = ScriptedModel([[tool_use("search_documents", query="E-34 chiller")], [text("See [MAN-CH500 §3.1].")]])
+        t = Copilot("technician", model).ask("CH-3 tripped on E-34, secret-word").trace
+        self.assertEqual([s["name"] for s in t["spans"]], ["screen", "model", "search_documents", "model", "check_answer"])
+        self.assertNotIn("secret-word", json.dumps(t))
+        self.assertNotIn("E-34", json.dumps(t))
+        self.assertEqual(t["failed"], [])
+
+    def test_the_slowest_step_is_the_one_inside_not_the_one_around_it(self):
+        t = trace.Trace()
+        with t.active(), trace.span("tool"):
+            with trace.span("inner"):
+                time.sleep(0.02)
+        done = t.finish()
+        self.assertEqual(done["slowest"]["name"], "inner")
+        self.assertIn("Slowest step: inner", trace.render(done))
+        self.assertEqual(trace.summarize([done])[0]["step"], "inner")
+
+    def test_a_broken_tool_shows_in_the_trace(self):
+        with mock.patch.dict(tools._FUNCS, {"find_asset": mock.Mock(side_effect=TimeoutError("timed out"))}), \
+                self.assertLogs("copilot.tools", "WARNING"):
+            t = Copilot("nurse", ScriptedModel([[tool_use("find_asset", room="412")], [text("No luck.")]])).ask("x").trace
+        self.assertEqual(t["failed"], ["find_asset"])
+        self.assertIn("FAILED", trace.render(t))
+
+    def test_only_real_answers_are_kept(self):
+        model = ScriptedModel([[text("a")], [text("b")]])
+        cop = Copilot("nurse", model)
+        cop.ask("one")
+        self.assertEqual(trace.last(), [])
+        model.provider = "anthropic"
+        cop.ask("two", label="kept")
+        self.assertEqual(trace.last()[0]["label"], "kept")
+
+
+class Reranking(Base):
+    def test_the_scorer_decides_the_order(self):
+        wanted = "MAN-PM7 §4.1"
+        search = RerankedSearch(scorer=lambda q, texts: [float("Network module" in t or "network module" in t) for t in texts])
+        plain = [c.chunk_id for c, _ in search.__class__.__mro__[1].search(search, "monitor network", k=20)]
+        self.assertIn(wanted, plain)
+        self.assertNotEqual(plain[0], wanted)
+        top = search.search("monitor network", k=5)
+        self.assertEqual(len(top), 5)
+        self.assertTrue(all("etwork module" in c.text for c, s in top if s == 1.0))
+        self.assertEqual(top[0][1], 1.0)
+
+    def test_it_stays_inside_the_document_asked_for(self):
+        search = RerankedSearch(scorer=lambda q, texts: list(range(len(texts))))
+        self.assertEqual({c.doc_id for c, _ in search.search("alarm", doc_id="MAN-IP200")}, {"MAN-IP200"})
+
+    def test_without_the_model_search_still_works_in_keyword_order(self):
+        for error, loads in ((RerankUnavailable("not installed"), 1), (RuntimeError("scoring broke"), 2)):
+            with self.subTest(str(error)), self.assertLogs("copilot.search", "WARNING"):
+                loader = mock.Mock(side_effect=error)
+                with mock.patch("copilot.rerank.load_scorer", loader):
+                    search = RerankedSearch()
+                    for _ in range(2):
+                        self.assertEqual(search.search("E-34 low evaporator pressure")[0][0].chunk_id, "MAN-CH500 §3.1")
+                self.assertEqual(loader.call_count, loads)   # a missing model is not looked for on every search
+
+
+@unittest.skipUnless(importlib.util.find_spec("mcp"), "the mcp package is not installed")
+class McpServer(Base):
+    def call(self, role, *calls):
+        from mcp import Client
+        from copilot.mcp_server import build_server
+
+        async def go():
+            async with Client(build_server(role)) as client:
+                listed = (await client.list_tools()).tools
+                return listed, [await client.call_tool(name, args) for name, args in calls]
+        return asyncio.run(go())
+
+    def test_a_role_sees_only_its_tools_and_writes_are_marked(self):
+        for role, names in tools.ROLE_TOOLS.items():
+            listed, _ = self.call(role)
+            self.assertEqual([t.name for t in listed], names)
+            for t in listed:
+                self.assertEqual(t.annotations.read_only_hint, t.name not in tools.WRITE_TOOLS)
+
+    def test_the_rules_in_code_hold_here_too(self):
+        _, (sql,) = self.call("nurse", ("run_sql", {"sql": "SELECT 1"}))
+        self.assertTrue(sql.is_error)
+        _, (write,) = self.call("manager", ("run_sql", {"sql": "DELETE FROM work_orders"}))
+        self.assertTrue(write.is_error)
+        wo = ("create_work_order", BrokenTools.WO)
+        _, (first, again) = self.call("nurse", wo, wo)
+        self.assertEqual(json.loads(first.content[0].text)["priority"], "P2")
+        self.assertTrue(json.loads(again.content[0].text)["already_opened_in_this_conversation"])
+
+    def test_a_broken_tool_comes_back_as_an_error_the_client_can_read(self):
+        with mock.patch.dict(tools._FUNCS, {"find_asset": mock.Mock(side_effect=TimeoutError("timed out"))}), \
+                self.assertLogs("copilot.tools", "WARNING"):
+            _, (result,) = self.call("nurse", ("find_asset", {"room": "412"}))
+        self.assertTrue(result.is_error)
+        self.assertTrue(json.loads(result.content[0].text)["tool_failed"])
+
+
 class MultiTurn(Base):
     """One Copilot object is one conversation. These use scripted replies, not a real model."""
 
@@ -419,6 +601,7 @@ class ScoringChecks(Base):
                          {"intake": 22, "technician": 24, "analytics": 20, "safety": 14})
 
 
+@unittest.skipUnless(importlib.util.find_spec("anthropic"), "the anthropic package is not installed")
 class ProviderSwitch(Base):
     """LLM_PROVIDER picks the route. Fake keys and a fake client: nothing here reaches a network."""
 

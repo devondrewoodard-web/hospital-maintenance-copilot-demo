@@ -30,7 +30,11 @@ One request, start to finish. The code is in `copilot/`, and `demo/index.html` s
 
 **5. The model writes the answer** from the tool results, citing sections in square brackets.
 
-**6. Check the answer** (`guardrails.py`, after the model). Every citation must be a section that exists and that was actually retrieved in this conversation. An invented section, or a real one the copilot never looked at, is reported as an issue.
+**6. Check the answer** (`guardrails.py`, after the model). Every citation must be a section that exists and that was actually retrieved in this conversation. An invented section, or a real one the copilot never looked at, is reported as an issue. So is a work order number that no tool returned and the user never typed.
+
+**If a tool breaks** at step 4 (a timeout, a locked database), the conversation goes on. The model is told the tool broke and not to answer from memory. If a work order or hand-off did not save, code adds a line to the answer saying nothing was confirmed and who to call.
+
+**Every step is timed** (`trace.py`). `python3 -m copilot trace` shows the last real answer as a timeline and names the slowest step.
 
 ## Conversations with follow-ups
 
@@ -43,6 +47,11 @@ Two rules in code cover what can go wrong across turns:
 
 ## Search
 
-Document search is currently plain keyword search (BM25) running locally. It stands in for vector search in Amazon S3 Vectors, which is not built yet. One thing was learned from the stand-in: staff say "CH-3" but the manual says "CH-500 chiller", so the search adds the asset's model and category from the register to the query. That moved the right section into the top 5 for 26 of 30 test questions, up from 24.
+Document search has two steps, both running locally.
+
+1. **Keyword search (BM25)** picks the best 20 sections. Staff say "CH-3" but the manual says "CH-500 chiller", so the asset's model and category are added to the query from the register. That moved the right section into the top 5 for 26 of 30 test questions, up from 24.
+2. **Reranking** (`SEARCH_MODE=rerank`) reads the question and each of those 20 together and re-sorts them. The right section is now in the top 5 for 29 of 30, and it comes first for 26, up from 15.
+
+Vector search was measured as well. Once reranking was in, it added nothing on this library, so it is not used. The full comparison is in the [README](../README.md#document-search-measured).
 
 Next: [4. How it is tested](04-how-it-is-tested.md)

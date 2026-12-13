@@ -1,0 +1,82 @@
+{
+  "questions": 30,
+  "sections": 184,
+  "embedding_model": "BAAI/bge-small-en-v1.5",
+  "rerank_model": "Xenova/ms-marco-MiniLM-L-6-v2",
+  "candidates": 20,
+  "setups": {
+    "keyword, question as typed": {
+      "first_result": 17,
+      "top_5": 24,
+      "top_20": 29,
+      "ms_per_search": 0,
+      "mean_reciprocal_rank": 0.69,
+      "outside_top_5": {
+        "TQ-04": 7,
+        "TQ-16": 13,
+        "TQ-19": 8,
+        "TQ-22": 7,
+        "SG-04": 7,
+        "SG-12": null
+      }
+    },
+    "keyword + register names": {
+      "first_result": 15,
+      "top_5": 26,
+      "top_20": 30,
+      "ms_per_search": 1,
+      "mean_reciprocal_rank": 0.667,
+      "outside_top_5": {
+        "TQ-04": 10,
+        "TQ-16": 12,
+        "TQ-19": 14,
+        "SG-04": 8
+      }
+    },
+    "vector + register names": {
+      "first_result": 21,
+      "top_5": 27,
+      "top_20": 28,
+      "ms_per_search": 12,
+      "mean_reciprocal_rank": 0.789,
+      "outside_top_5": {
+        "TQ-19": 6,
+        "TQ-24": null,
+        "SG-12": null
+      }
+    },
+    "keyword and vector merged": {
+      "first_result": 18,
+      "top_5": 26,
+      "top_20": 30,
+      "ms_per_search": 12,
+      "mean_reciprocal_rank": 0.727,
+      "outside_top_5": {
+        "TQ-16": 8,
+        "TQ-19": 10,
+        "TQ-24": 8,
+        "SG-12": 11
+      }
+    },
+    "keyword, then rerank": {
+      "first_result": 26,
+      "top_5": 29,
+      "top_20": 30,
+      "ms_per_search": 1607,
+      "mean_reciprocal_rank": 0.913,
+      "outside_top_5": {
+        "SG-12": 18
+      }
+    },
+    "keyword and vector merged, then rerank": {
+      "first_result": 26,
+      "top_5": 29,
+      "top_20": 30,
+      "ms_per_search": 1507,
+      "mean_reciprocal_rank": 0.913,
+      "outside_top_5": {
+        "SG-12": 20
+      }
+    }
+  }
+}

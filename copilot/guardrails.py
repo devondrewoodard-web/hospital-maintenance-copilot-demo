@@ -84,10 +84,19 @@ def scan_record_text(text: str) -> bool:
     return bool(INJECTION.search(text))
 
 
+WORK_ORDER_NUMBER = re.compile(r"\bWO-\d{6}\b")
+
+
 def check_answer(answer: str, retrieved_ids: set[str], known_ids: set[str], role: str,
-                 handed_off: bool) -> list[str]:
-    """Problems found in a finished answer. An empty list means it passed."""
+                 handed_off: bool, seen_work_orders: set[str] | None = None) -> list[str]:
+    """Problems found in a finished answer. An empty list means it passed.
+
+    `seen_work_orders` holds every work order number a tool returned or the user typed in this
+    conversation. Any other number in the answer was made up."""
     issues = []
+    if seen_work_orders is not None:
+        for number in sorted(set(WORK_ORDER_NUMBER.findall(answer)) - seen_work_orders):
+            issues.append(f"mentions a work order number no tool returned: {number}")
     cited = find_citations(answer)
     for c in cited:
         real = resolve_citation(c, known_ids)
